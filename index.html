@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#5e1520">
+<title>Registro de Visitantes · Casa de la Identidad Regional · Trujillo</title>
+<meta name="description" content="Sistema de registro de visitantes de la Casa de la Identidad Regional, Trujillo – La Libertad, Perú.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<!-- ============ CABECERA ============ -->
+<header class="topbar" id="topbar">
+  <a class="brand" href="#inicio" aria-label="Ir al inicio">
+    <svg class="brand-logo" viewBox="0 0 48 48" aria-hidden="true">
+      <rect width="48" height="48" rx="12" fill="#e3a72f"/>
+      <path d="M9 40V21l15-9 15 9v19h-8V27a7 7 0 0 0-14 0v13z" fill="#5e1520"/>
+      <path d="M7 21 24 10l17 11" fill="none" stroke="#5e1520" stroke-width="3" stroke-linecap="round"/>
+    </svg>
+    <span class="brand-text">
+      <strong>Casa de la Identidad Regional</strong>
+      <small>Registro de visitantes · Trujillo</small>
+    </span>
+  </a>
+  <nav class="nav" id="nav" aria-label="Navegación principal">
+    <a href="#inicio" data-view="inicio"><svg viewBox="0 0 24 24"><path d="M3 11 12 3l9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg><span>Inicio</span></a>
+    <a href="#registro" data-view="registro"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span>Registrar</span></a>
+    <a href="#lista" data-view="lista"><svg viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg><span>Visitantes</span></a>
+    <a href="#reportes" data-view="reportes"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/></svg><span>Reportes</span></a>
+  </nav>
+</header>
+
+<main id="main">
+
+<!-- ============ I. INICIO ============ -->
+<section class="view" id="view-inicio" data-title="Inicio">
+  <div class="hero">
+    <div class="hero-pattern" aria-hidden="true"></div>
+    <div class="hero-inner">
+      <div class="hero-copy">
+        <span class="seal"><i></i>Monumento Histórico · Patrimonio Cultural de la Nación</span>
+        <h1>Casa de la <em>Identidad</em> Regional</h1>
+        <p class="lead">Un inmueble del siglo XVI en el corazón de Trujillo, convertido en espacio vivo para la historia, las tradiciones y la identidad cultural de La Libertad.</p>
+        <div class="hero-cta">
+          <a class="btn btn-gold" href="#registro" data-go="individual">Registrar visita</a>
+          <a class="btn btn-ghost" href="#reportes">Ver estadísticas</a>
+        </div>
+        <ul class="hero-stats" id="heroStats">
+          <li><b data-count="0" id="hsTotal">0</b><span>visitantes registrados</span></li>
+          <li><b data-count="0" id="hsHoy">0</b><span>visitantes hoy</span></li>
+          <li><b data-count="0" id="hsGrupos">0</b><span>visitas grupales</span></li>
+        </ul>
+      </div>
+      <div class="hero-art" aria-hidden="true">
+        <svg viewBox="0 0 520 440" class="facade">
+          <defs>
+            <linearGradient id="wall" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f6d27a"/><stop offset="1" stop-color="#e3a72f"/></linearGradient>
+            <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff" stop-opacity=".16"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></linearGradient>
+            <linearGradient id="wood" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#5a2a17"/><stop offset=".5" stop-color="#7b3a1f"/><stop offset="1" stop-color="#5a2a17"/></linearGradient>
+          </defs>
+          <circle cx="410" cy="80" r="62" fill="url(#sky)"/>
+          <!-- tejado -->
+          <path d="M20 118 260 60l240 58v22H20z" fill="#9c3b25"/>
+          <path d="M20 140h480" stroke="#7b2c1b" stroke-width="4"/>
+          <g stroke="#7b2c1b" stroke-width="2" opacity=".55"><path d="M60 118v22M110 112v28M160 100v40M210 90v50M260 86v54M310 90v50M360 100v40M410 112v28M460 118v22"/></g>
+          <!-- muro -->
+          <rect x="30" y="140" width="460" height="260" fill="url(#wall)"/>
+          <rect x="30" y="378" width="460" height="22" fill="#b9801a" opacity=".55"/>
+          <!-- pilastras -->
+          <rect x="30" y="140" width="22" height="260" fill="#fff4cf" opacity=".55"/>
+          <rect x="468" y="140" width="22" height="260" fill="#fff4cf" opacity=".55"/>
+          <!-- balcón colonial -->
+          <rect x="150" y="170" width="220" height="108" rx="6" fill="url(#wood)"/>
+          <rect x="140" y="160" width="240" height="16" rx="4" fill="#4a2112"/>
+          <rect x="140" y="272" width="240" height="14" rx="4" fill="#4a2112"/>
+          <g fill="#2b1209" opacity=".55"><rect x="168" y="190" width="40" height="70" rx="3"/><rect x="240" y="190" width="40" height="70" rx="3"/><rect x="312" y="190" width="40" height="70" rx="3"/></g>
+          <g stroke="#e3a72f" stroke-width="2.2" opacity=".9"><path d="M168 225h40M240 225h40M312 225h40M188 190v70M260 190v70M332 190v70"/></g>
+          <g stroke="#4a2112" stroke-width="3"><path d="M150 286v16M180 286v16M210 286v16M240 286v16M270 286v16M300 286v16M330 286v16M360 286v16"/></g>
+          <!-- ventanas con reja -->
+          <g>
+            <rect x="62" y="205" width="62" height="100" rx="31" fill="#2a3b4f"/>
+            <rect x="396" y="205" width="62" height="100" rx="31" fill="#2a3b4f"/>
+            <g stroke="#1b1b1b" stroke-width="3"><path d="M82 215v90M93 210v95M104 215v90M62 255h62"/><path d="M416 215v90M427 210v95M438 215v90M396 255h62"/></g>
+            <rect x="56" y="305" width="74" height="9" rx="3" fill="#fff4cf"/>
+            <rect x="390" y="305" width="74" height="9" rx="3" fill="#fff4cf"/>
+          </g>
+          <!-- portón -->
+          <path d="M205 400V338a55 55 0 0 1 110 0v62z" fill="#3d1a0d"/>
+          <path d="M215 400V340a45 45 0 0 1 90 0v60z" fill="#6b3018"/>
+          <path d="M260 295v105" stroke="#3d1a0d" stroke-width="3"/>
+          <g fill="#e3a72f"><circle cx="248" cy="352" r="4"/><circle cx="272" cy="352" r="4"/></g>
+          <path d="M215 340a45 45 0 0 1 90 0" fill="none" stroke="#e3a72f" stroke-width="3"/>
+          <!-- suelo -->
+          <rect x="0" y="400" width="520" height="40" fill="#3a0d14"/>
+          <g fill="#e3a72f" opacity=".6"><rect x="0" y="412" width="520" height="3"/></g>
+        </svg>
+        <div class="art-badge"><span>Desde</span><b>s. XVI</b></div>
+      </div>
+    </div>
+    <svg class="hero-wave" viewBox="0 0 1440 60" preserveAspectRatio="none" aria-hidden="true"><path d="M0 60V30c120 22 240 28 360 18S600 6 720 10s240 28 360 34 240-4 360-22v38z" fill="#fbf6ea"/></svg>
+  </div>
+
+  <div class="wrap">
+    <div class="grid-2 about">
+      <article class="card recog">
+        <div class="eyebrow">Reconocimiento patrimonial</div>
+        <h2>Monumento histórico integrante del Patrimonio Cultural de la Nación</h2>
+        <div class="decree">
+          <div><small>Denominación</small><b>Casa de la Identidad Regional</b></div>
+          <div><small>Declarada mediante</small><b>R. S. N° 2900-72-ED</b></div>
+          <div><small>Fecha</small><b>28 de diciembre de 1972</b></div>
+        </div>
+      </article>
+      <article class="card resena">
+        <div class="eyebrow">Reseña</div>
+        <p>La Casa de la Identidad Regional data del <strong>siglo XVI</strong> y es conocida también como <strong>ex Centro Viejo</strong> y <strong>Casa Ganoza Orbegoso</strong>.</p>
+        <p>Desde <strong>1908</strong>, el inmueble albergó al Centro Educativo Estatal <strong>Pedro M. Ureña</strong>, donde también se desempeñó como instructor el poeta <strong>César Vallejo</strong>. Actualmente constituye un espacio dedicado a la difusión y valoración de la historia, las tradiciones y la identidad cultural de La Libertad.</p>
+      </article>
+    </div>
+
+    <div class="timeline" aria-label="Línea de tiempo">
+      <div class="tl-item"><i></i><b>Siglo XVI</b><span>Construcción de la casona colonial trujillana.</span></div>
+      <div class="tl-item"><i></i><b>1908</b><span>Sede del C. E. E. Pedro M. Ureña, con César Vallejo como instructor.</span></div>
+      <div class="tl-item"><i></i><b>1972</b><span>Declarada Monumento Histórico mediante R. S. N° 2900-72-ED.</span></div>
+      <div class="tl-item"><i></i><b>Hoy</b><span>Espacio de difusión de la identidad cultural de La Libertad.</span></div>
+    </div>
+
+    <h2 class="section-title">¿Qué deseas hacer?</h2>
+    <div class="quick">
+      <a class="qcard" href="#registro" data-go="individual"><span class="qicon c1"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></span><b>Visita individual</b><small>Registrar a un visitante</small></a>
+      <a class="qcard" href="#registro" data-go="grupal"><span class="qicon c2"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><circle cx="17" cy="9" r="2.8"/><path d="M2 20a7 7 0 0 1 14 0M16 14.5a5.5 5.5 0 0 1 6 5.5"/></svg></span><b>Visita grupal</b><small>Colegios e instituciones</small></a>
+      <a class="qcard" href="#lista"><span class="qicon c3"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg></span><b>Buscar visitantes</b><small>Lista, filtros y edición</small></a>
+      <a class="qcard" href="#reportes"><span class="qicon c4"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/></svg></span><b>Reportes</b><small>Estadísticas y Excel</small></a>
+    </div>
+  </div>
+</section>
+
+<!-- ============ II. REGISTRO ============ -->
+<section class="view" id="view-registro" data-title="Registrar visita">
+  <div class="page-head">
+    <div class="wrap">
+      <div class="eyebrow">Registro de visitantes</div>
+      <h1>Registrar una visita</h1>
+      <p>Completa los datos del visitante o del grupo. Todos los campos son obligatorios.</p>
+    </div>
+  </div>
+  <div class="wrap narrow">
+    <div class="segmented" role="tablist" aria-label="Tipo de registro">
+      <button role="tab" class="seg active" data-tab="individual" aria-selected="true">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>Registro individual
+      </button>
+      <button role="tab" class="seg" data-tab="grupal" aria-selected="false">
+        <svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><circle cx="17" cy="9" r="2.8"/><path d="M2 20a7 7 0 0 1 14 0M16 14.5a5.5 5.5 0 0 1 6 5.5"/></svg>Registro grupal
+      </button>
+    </div>
+
+    <form class="card form" id="formIndividual" novalidate autocomplete="off"></form>
+    <form class="card form hidden" id="formGrupal" novalidate autocomplete="off"></form>
+
+    <div class="success hidden" id="successBox" role="status">
+      <div class="check"><svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></div>
+      <h3>¡Registro guardado!</h3>
+      <p id="successMsg">La visita fue registrada correctamente.</p>
+      <div class="row-btns">
+        <button class="btn btn-primary" id="btnOtro">Registrar otra visita</button>
+        <a class="btn btn-outline" href="#lista">Ver lista de visitantes</a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ III. LISTA ============ -->
+<section class="view" id="view-lista" data-title="Visitantes">
+  <div class="page-head">
+    <div class="wrap">
+      <div class="eyebrow">Lista de visitantes</div>
+      <h1>Todos los registros</h1>
+      <p>Busca, filtra, revisa y corrige la información de cada visita.</p>
+    </div>
+  </div>
+  <div class="wrap">
+    <div class="toolbar card">
+      <div class="search">
+        <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
+        <input type="search" id="q" placeholder="Buscar por nombre, institución o responsable…" aria-label="Buscar">
+      </div>
+      <button class="btn btn-outline filter-toggle" id="filterToggle" aria-expanded="false">
+        <svg viewBox="0 0 24 24"><path d="M3 5h18l-7 8v6l-4 2v-8z"/></svg>Filtros <span class="dot hidden" id="filterDot"></span>
+      </button>
+      <button class="btn btn-excel" id="btnExportLista"><svg viewBox="0 0 24 24"><path d="M12 3v12m0 0-4-4m4 4 4-4M5 21h14"/></svg><span>Excel</span></button>
+      <div class="filters" id="filters">
+        <label>Desde<input type="date" id="fDesde"></label>
+        <label>Hasta<input type="date" id="fHasta"></label>
+        <label>Tipo de visita
+          <select id="fTipo"><option value="">Todas</option><option value="individual">Individual</option><option value="grupal">Grupal</option></select>
+        </label>
+        <label>Lugar de procedencia
+          <select id="fProc"><option value="">Todas</option></select>
+        </label>
+        <label>Ordenar por
+          <select id="fOrden">
+            <option value="fecha-desc">Más recientes</option>
+            <option value="fecha-asc">Más antiguos</option>
+            <option value="nombre">Nombre (A–Z)</option>
+            <option value="personas">Más personas</option>
+          </select>
+        </label>
+        <button class="btn btn-text" id="btnLimpiar">Limpiar filtros</button>
+      </div>
+    </div>
+
+    <div class="result-bar">
+      <span id="resultCount">0 registros</span>
+      <div class="chips" id="resultChips"></div>
+    </div>
+
+    <div class="card table-card">
+      <table class="table" id="tabla">
+        <thead>
+          <tr><th>Fecha</th><th>Tipo</th><th>Visitante / Institución</th><th>Procedencia</th><th>Motivo</th><th class="num">Personas</th><th class="actions-h">Acciones</th></tr>
+        </thead>
+        <tbody id="tbody"></tbody>
+      </table>
+      <div class="empty hidden" id="emptyList">
+        <svg viewBox="0 0 64 64"><circle cx="28" cy="28" r="16" fill="none" stroke="currentColor" stroke-width="3"/><path d="m40 40 14 14" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>
+        <h3>No hay registros que mostrar</h3>
+        <p>Prueba cambiando los filtros o registra una nueva visita.</p>
+        <a class="btn btn-primary" href="#registro">Registrar visita</a>
+      </div>
+    </div>
+    <div class="more"><button class="btn btn-outline hidden" id="btnMas">Mostrar más registros</button></div>
+  </div>
+</section>
+
+<!-- ============ IV. REPORTES ============ -->
+<section class="view" id="view-reportes" data-title="Reportes">
+  <div class="page-head">
+    <div class="wrap">
+      <div class="eyebrow">Reportes y estadísticas</div>
+      <h1>Panorama de visitas</h1>
+      <p>Conoce quiénes visitan la Casa de la Identidad Regional, de dónde vienen y por qué.</p>
+    </div>
+  </div>
+  <div class="wrap">
+    <div class="card report-bar">
+      <div class="rb-range">
+        <label>Desde<input type="date" id="rDesde"></label>
+        <label>Hasta<input type="date" id="rHasta"></label>
+        <div class="presets">
+          <button data-preset="7">7 días</button>
+          <button data-preset="30">30 días</button>
+          <button data-preset="365">Año</button>
+          <button data-preset="all" class="on">Todo</button>
+        </div>
+      </div>
+      <button class="btn btn-excel" id="btnExportRep"><svg viewBox="0 0 24 24"><path d="M12 3v12m0 0-4-4m4 4 4-4M5 21h14"/></svg>Exportar a Excel</button>
+    </div>
+
+    <div class="kpis" id="kpis"></div>
+
+    <div class="charts">
+      <article class="card chart c-split">
+        <header><h3>Individuales y grupales</h3><span class="muted">Personas que ingresaron</span></header>
+        <div class="donut-wrap" id="chTipo"></div>
+      </article>
+      <article class="card chart c-time">
+        <header>
+          <div><h3>Visitantes por fecha</h3><span class="muted" id="timeSub"></span></div>
+          <div class="mini-seg" id="gran">
+            <button data-g="dia">Día</button><button data-g="semana">Semana</button><button data-g="mes" class="on">Mes</button><button data-g="anio">Año</button>
+          </div>
+        </header>
+        <div class="cols" id="chFecha"></div>
+      </article>
+      <article class="card chart">
+        <header><h3>Procedencia</h3><span class="muted">Distritos, provincias, regiones o países</span></header>
+        <div class="hbars" id="chProc"></div>
+      </article>
+      <article class="card chart">
+        <header><h3>Motivos de visita</h3><span class="muted">Los más frecuentes</span></header>
+        <div class="hbars" id="chMotivo"></div>
+      </article>
+      <article class="card chart">
+        <header><h3>Rango de edades</h3><span class="muted">Visitantes individuales</span></header>
+        <div class="cols small" id="chEdad"></div>
+      </article>
+      <article class="card chart">
+        <header><h3>Instituciones visitantes</h3><span class="muted">Visitas grupales</span></header>
+        <div class="ranking" id="chInst"></div>
+      </article>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer class="footer">
+  <div class="wrap foot-in">
+    <div>
+      <strong>Casa de la Identidad Regional</strong>
+      <span>Trujillo · La Libertad · Perú</span>
+    </div>
+    <div class="foot-actions">
+      <button class="link" id="btnDemo">Cargar datos de ejemplo</button>
+      <span>·</span>
+      <button class="link danger" id="btnBorrar">Borrar todos los registros</button>
+    </div>
+  </div>
+</footer>
+
+<!-- Modal -->
+<dialog id="modal" aria-labelledby="modalTitle">
+  <div class="modal-box" id="modalBox"></div>
+</dialog>
+<div class="toasts" id="toasts" aria-live="polite"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" defer></script>
+<script src="app.js" defer></script>
+</body>
+</html>
