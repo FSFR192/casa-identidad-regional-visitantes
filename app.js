@@ -1,17 +1,29 @@
 /* Registro de Visitantes · Casa de la Identidad Regional · Trujillo */
 (() => {
 'use strict';
+const Seg = window.CIRSeg;
 
-/* ---------- Constantes ---------- */
-const KEY = 'cir_visitantes_v1';
-const SEEDED = 'cir_demo_cargado';
+/* =====================================================================
+   Constantes
+   ===================================================================== */
+const KEY = 'cir_visitantes_v2', USERS_KEY = 'cir_usuarios_v1', LOG_KEY = 'cir_bitacora_v1', SESS_KEY = 'cir_sesion', FAIL_KEY = 'cir_intentos', SEEDED = 'cir_demo_v2';
+const IDLE_MS = 15 * 60 * 1000;
 const MOTIVOS = ['Turismo', 'Estudios', 'Cultura', 'Investigación', 'Recreación', 'Otro'];
 const NIVELES = ['Inicial', 'Primaria', 'Secundaria', 'Superior técnico', 'Universitario', 'Posgrado', 'Mixto / Otro'];
 const OCUPACIONES = ['Estudiante', 'Docente', 'Profesional', 'Comerciante', 'Investigador', 'Artista', 'Jubilado', 'Ama de casa', 'Turista', 'Otro'];
 const LUGARES = ['Trujillo', 'La Esperanza', 'El Porvenir', 'Florencia de Mora', 'Víctor Larco Herrera', 'Huanchaco', 'Laredo', 'Moche', 'Salaverry', 'Chepén', 'Pacasmayo', 'Otuzco', 'Ascope', 'Virú', 'Santiago de Chuco', 'La Libertad', 'Lambayeque', 'Chiclayo', 'Piura', 'Cajamarca', 'Áncash', 'Lima', 'Arequipa', 'Cusco', 'Chile', 'Argentina', 'Colombia', 'Ecuador', 'España', 'Estados Unidos', 'Francia', 'Alemania'];
-const COLORS = ['#b5472f', '#1f6f6b', '#e3a72f', '#2a4f7a', '#7a1f2b'];
+const CODE_ALPHA = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 
-/* ---------- Utilidades ---------- */
+/* Usuarios iniciales: solo se guardan sal y huella (hash); la clave inicial se entrega al responsable y se cambia en el primer acceso */
+const DEFAULT_USERS = [
+  { usuario: 'asesora', nombre: 'Asesora (Administración)', rol: 'admin', turno: null, salt: 'eturlokbld94', hash: 'a36656958bceda5c4f957f2df6bc6901289ee6139335df8d165cb12fdaf3b3de', cambiar: true, activo: true },
+  { usuario: 'guardia.manana', nombre: 'Guardia · turno mañana', rol: 'guardia', turno: 'Mañana', salt: 'stuz7x9up171', hash: '7a2d85a202f5835131a7fb4a4b087025dc87d7967f368d36397bdcdaed0665a4', cambiar: true, activo: true },
+  { usuario: 'guardia.tarde', nombre: 'Guardia · turno tarde', rol: 'guardia', turno: 'Tarde', salt: 'kgb3qnptwbq2', hash: '25146925855b763f77216a053fa6210a6589d8db85ff9d1856fbe381351deaa1', cambiar: true, activo: true }
+];
+
+/* =====================================================================
+   Utilidades
+   ===================================================================== */
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -20,6 +32,9 @@ const iso = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())
 const today = () => iso(new Date());
 const parse = s => new Date(s + 'T00:00:00');
 const fmtDate = s => { if (!s) return ''; const [y, m, d] = s.split('-'); return `${d}/${m}/${y}`; };
+const isoOf = ts => iso(new Date(ts));
+const hhmm = ts => { const d = new Date(ts); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+const stamp = ts => `${fmtDate(isoOf(ts))} ${hhmm(ts)}`;
 const MESES = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Set', 'Oct', 'Nov', 'Dic'];
 const personas = r => r.tipo === 'grupal' ? Number(r.cantidad) || 0 : 1;
 const sum = a => a.reduce((x, y) => x + y, 0);
@@ -28,6 +43,9 @@ const fmtN = n => n.toLocaleString('es-PE');
 const SMALL = ['de', 'del', 'la', 'los', 'las', 'y'];
 const title = s => s.trim().replace(/\s+/g, ' ').toLowerCase().split(' ').map((w, i) => i && SMALL.includes(w) ? w : w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
 const sentence = s => { s = s.trim().replace(/\s+/g, ' '); return s.charAt(0).toUpperCase() + s.slice(1); };
+const norm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+const nameOf = r => r.tipo === 'grupal' ? r.institucion : r.nombre;
+const pwOk = p => p.length >= 8 && /[A-Za-z]/.test(p) && /\d/.test(p);
 
 const ICON = {
   eye: '<svg viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>',
@@ -35,77 +53,244 @@ const ICON = {
   del: '<svg viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6"/></svg>',
   user: '<svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>',
   group: '<svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><circle cx="17" cy="9" r="2.8"/><path d="M2 20a7 7 0 0 1 14 0M16 14.5a5.5 5.5 0 0 1 6 5.5"/></svg>',
-  warn: '<svg viewBox="0 0 24 24"><path d="M12 3 2 21h20zM12 10v5M12 18h.01"/></svg>'
+  warn: '<svg viewBox="0 0 24 24"><path d="M12 3 2 21h20zM12 10v5M12 18h.01"/></svg>',
+  shield: '<svg viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/><path d="m9 12 2 2 4-4"/></svg>',
+  check: '<svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>',
+  x: '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>',
+  key: '<svg viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M16 7l3 3"/></svg>',
+  home: '<svg viewBox="0 0 24 24"><path d="M3 11 12 3l9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>',
+  plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
+  list: '<svg viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg>',
+  chart: '<svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/></svg>',
+  lock: '<svg viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>',
+  cog: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>'
 };
+const small = (svg, n = 14) => svg.replace('<svg', `<svg width="${n}" height="${n}"`);
 
-/* ---------- Datos ---------- */
-let data = load();
-function load() { try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch { return []; } }
-function save() { localStorage.setItem(KEY, JSON.stringify(data)); }
+/* =====================================================================
+   Almacenamiento
+   ===================================================================== */
+const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
+let data = read(KEY, []);
+let users = read(USERS_KEY, null);
+let S = null; // sesión activa
+const save = () => localStorage.setItem(KEY, JSON.stringify(data));
+const saveUsers = () => localStorage.setItem(USERS_KEY, JSON.stringify(users));
+function log(accion, detalle = '') {
+  const l = read(LOG_KEY, []);
+  l.push({ t: Date.now(), u: S?.usuario || 'público', a: accion, d: detalle });
+  localStorage.setItem(LOG_KEY, JSON.stringify(l.slice(-400)));
+}
+function ensureUsers() { if (!users || !users.length) { users = DEFAULT_USERS.map(u => ({ ...u })); saveUsers(); } }
+function loadSession() { try { const s = JSON.parse(sessionStorage.getItem(SESS_KEY)); if (s && users.some(u => u.usuario === s.usuario && u.activo)) return s; } catch { } return null; }
 
+function newCode() {
+  let c; do { c = 'CIR-' + Seg.randomString(5, CODE_ALPHA); } while (data.some(r => r.codigo === c));
+  return c;
+}
+
+/* =====================================================================
+   Datos de ejemplo (para la demostración)
+   ===================================================================== */
 function rng(seed) { return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
-
 function demoData() {
-  const r = rng(1972), pick = a => a[Math.floor(r() * a.length)];
+  const r = rng(1972), pick = a => a[Math.floor(r() * a.length)], used = new Set();
+  const code = () => { let c; do { c = 'CIR-' + Seg.randomString(5, CODE_ALPHA); } while (used.has(c)); used.add(c); return c; };
   const nombres = ['Luis', 'María', 'Carlos', 'Rosa', 'José', 'Ana', 'Miguel', 'Lucía', 'Pedro', 'Carmen', 'Jorge', 'Elena', 'Diego', 'Sofía', 'Andrés', 'Valeria', 'Hugo', 'Camila', 'Fernando', 'Isabel', 'Marco', 'Paola', 'Julio', 'Gabriela'];
   const apes = ['Quispe', 'Rojas', 'Vásquez', 'Alvarado', 'Mendoza', 'Castillo', 'Zavaleta', 'Chávez', 'Torres', 'Paredes', 'Sánchez', 'Gutiérrez', 'Rodríguez', 'Cabrera', 'Ruiz', 'Vargas', 'Salazar', 'Ganoza', 'Cruz', 'Flores'];
   const insts = [['I.E. César Vallejo', 'Secundaria'], ['I.E. Santa Rosa', 'Primaria'], ['I.E. Pedro M. Ureña', 'Secundaria'], ['Universidad Nacional de Trujillo', 'Universitario'], ['Universidad Privada Antenor Orrego', 'Universitario'], ['Colegio San Juan', 'Secundaria'], ['I.E.I. Los Pequeños Exploradores', 'Inicial'], ['IST Trujillo', 'Superior técnico'], ['Universidad César Vallejo', 'Universitario'], ['I.E. Antonio Raimondi', 'Primaria']];
   const docs = ['Prof. Elena Cruz', 'Prof. Marco Díaz', 'Lic. Rosa Paredes', 'Prof. Julio Vega', 'Mg. Carmen Rojas', 'Prof. Ana Salazar'];
   const lugAdultos = ['Trujillo', 'Trujillo', 'Trujillo', 'La Esperanza', 'Víctor Larco Herrera', 'Huanchaco', 'Chepén', 'Lima', 'Lima', 'Cajamarca', 'Chiclayo', 'Arequipa', 'Cusco', 'Piura', 'Chile', 'Argentina', 'España', 'Estados Unidos', 'Alemania', 'Colombia'];
   const lugGrupos = ['Trujillo', 'Trujillo', 'Trujillo', 'La Esperanza', 'El Porvenir', 'Moche', 'Laredo', 'Otuzco', 'Pacasmayo'];
-  const out = [];
   const dia = n => { const d = new Date(); d.setDate(d.getDate() - n); return iso(d); };
-  for (let i = 0; i < 90; i++) {
-    const joven = r() < .45;
-    const edad = joven ? 12 + Math.floor(r() * 12) : 25 + Math.floor(r() * 50);
-    const ocu = joven ? 'Estudiante' : pick(OCUPACIONES.slice(1));
-    const ext = r() < .2;
-    out.push({ id: uid(), tipo: 'individual', nombre: `${pick(nombres)} ${pick(apes)} ${pick(apes)}`, edad, procedencia: pick(lugAdultos), ocupacion: ocu,
+  const ingreso = (fecha, turno) => {
+    turno = turno || (r() < .55 ? 'Mañana' : 'Tarde');
+    const h = turno === 'Mañana' ? 9 + Math.floor(r() * 4) : 14 + Math.floor(r() * 4);
+    return { at: new Date(`${fecha}T${pad(h)}:${pad(Math.floor(r() * 60))}:00`).getTime(), turno, por: turno === 'Mañana' ? 'guardia.manana' : 'guardia.tarde' };
+  };
+  const out = []; let k = 0;
+  const ind = (fecha, ing) => {
+    const joven = r() < .45, edad = joven ? 12 + Math.floor(r() * 12) : 25 + Math.floor(r() * 50), ocu = joven ? 'Estudiante' : pick(OCUPACIONES.slice(1));
+    out.push({ id: uid(), codigo: code(), demo: true, tipo: 'individual', nombre: `${pick(nombres)} ${pick(apes)} ${pick(apes)}`, edad, procedencia: pick(lugAdultos), ocupacion: ocu,
       motivo: ocu === 'Estudiante' ? pick(['Estudios', 'Estudios', 'Cultura', 'Investigación']) : pick(['Turismo', 'Turismo', 'Turismo', 'Cultura', 'Recreación', 'Investigación', 'Otro']),
-      fecha: dia(Math.floor(Math.pow(r(), 1.4) * 170)), creado: Date.now() - i });
-    if (ext && out.at(-1).procedencia === 'Trujillo') out.at(-1).procedencia = 'Lima';
-  }
-  for (let i = 0; i < 26; i++) {
+      fecha, creado: Date.now() - (k++), consent: { at: Date.now() }, ingreso: ing === undefined ? (r() < .9 ? ingreso(fecha) : null) : ing });
+  };
+  const gru = (fecha, ing) => {
     const [inst, nivel] = pick(insts);
-    out.push({ id: uid(), tipo: 'grupal', institucion: inst, responsable: pick(docs), cantidad: 12 + Math.floor(r() * 38), nivel, procedencia: pick(lugGrupos),
-      motivo: pick(['Estudios', 'Estudios', 'Cultura', 'Cultura', 'Investigación', 'Turismo']), fecha: dia(Math.floor(Math.pow(r(), 1.3) * 170)), creado: Date.now() - i });
-  }
+    out.push({ id: uid(), codigo: code(), demo: true, tipo: 'grupal', institucion: inst, responsable: pick(docs), cantidad: 12 + Math.floor(r() * 38), nivel, procedencia: pick(lugGrupos),
+      motivo: pick(['Estudios', 'Estudios', 'Cultura', 'Cultura', 'Investigación', 'Turismo']), fecha, creado: Date.now() - (k++), consent: { at: Date.now() }, ingreso: ing === undefined ? (r() < .9 ? ingreso(fecha) : null) : ing });
+  };
+  for (let i = 0; i < 90; i++) ind(dia(1 + Math.floor(Math.pow(r(), 1.4) * 170)));
+  for (let i = 0; i < 26; i++) gru(dia(1 + Math.floor(Math.pow(r(), 1.3) * 170)));
+  const hoy = today();   // registros de hoy: unos ya ingresaron (mañana / tarde) y otros siguen pendientes
+  ind(hoy, ingreso(hoy, 'Mañana')); ind(hoy, ingreso(hoy, 'Mañana')); gru(hoy, ingreso(hoy, 'Mañana'));
+  ind(hoy, ingreso(hoy, 'Tarde')); ind(hoy, null); ind(hoy, null); gru(hoy, null); gru(hoy, null);
   return out;
 }
 
-/* ---------- Toasts / Modal ---------- */
+/* =====================================================================
+   Toasts y modal
+   ===================================================================== */
 function toast(msg, kind = 'ok') {
   const t = document.createElement('div'); t.className = 'toast ' + kind; t.textContent = msg;
-  $('#toasts').append(t); setTimeout(() => { t.style.transition = '.3s'; t.style.opacity = 0; setTimeout(() => t.remove(), 300); }, 3200);
+  $('#toasts').append(t); setTimeout(() => { t.style.transition = '.3s'; t.style.opacity = 0; setTimeout(() => t.remove(), 300); }, 3600);
 }
 const modal = $('#modal'), modalBox = $('#modalBox');
-function openModal(html) {
-  modalBox.innerHTML = html; if (!modal.open) modal.showModal();
+function openModal(html, { lock = false } = {}) {
+  modalBox.innerHTML = html; modal.dataset.lock = lock ? '1' : '';
+  if (!modal.open) modal.showModal();
   $$('[data-close]', modalBox).forEach(b => b.onclick = closeModal);
+  $$('[data-privacy]', modalBox).forEach(a => a.onclick = e => { e.preventDefault(); privacy(); });
 }
-function closeModal() { modal.close(); }
-modal.addEventListener('click', e => { if (e.target === modal) closeModal(); });
+function closeModal() { modal.dataset.lock = ''; if (modal.open) modal.close(); }
+modal.addEventListener('cancel', e => { if (modal.dataset.lock) e.preventDefault(); });
+modal.addEventListener('click', e => { if (e.target === modal && !modal.dataset.lock) closeModal(); });
+const mHead = (small_, h, closable = true) => `<div class="m-head"><div><small>${small_}</small><h2 id="modalTitle">${h}</h2></div>${closable ? '<button class="m-x" data-close aria-label="Cerrar">×</button>' : ''}</div>`;
 
-/* ---------- Navegación ---------- */
-const views = ['inicio', 'registro', 'lista', 'reportes'];
+function privacy() {
+  openModal(`${mHead('Protección de datos personales', 'Aviso de privacidad')}
+  <div class="m-body prose">
+    <p>La <strong>Casa de la Identidad Regional</strong> trata tus datos personales conforme a la <strong>Ley N.° 29733, Ley de Protección de Datos Personales</strong>, y su reglamento.</p>
+    <h4>¿Para qué usamos tus datos?</h4>
+    <p>Para controlar el ingreso de visitantes y elaborar reportes y estadísticas institucionales (cantidad de visitantes, procedencia, motivos, etc.).</p>
+    <h4>¿Qué datos recogemos?</h4>
+    <p>Solo los del formulario: nombres, edad, ocupación, lugar de procedencia, motivo y fecha de visita; o, en visitas grupales, institución, responsable, cantidad y nivel educativo.</p>
+    <h4>¿Quién puede verlos?</h4>
+    <ul><li>El personal de seguridad, únicamente los registros del día para verificar el ingreso.</li><li>La asesoría o administración, para reportes y correcciones.</li></ul>
+    <p>Cada acceso o modificación queda registrado en una bitácora. No vendemos ni cedemos tus datos a terceros.</p>
+    <h4>Tus derechos</h4>
+    <p>Puedes solicitar a la administración que accedas, rectifiques, canceles u te opongas al tratamiento de tus datos.</p>
+    <h4>Menores de edad</h4>
+    <p>Los menores de 18 años deben ser registrados por su padre, madre, tutor o docente responsable.</p>
+  </div><div class="m-foot"><button class="btn btn-primary" data-close>Entendido</button></div>`);
+}
+document.addEventListener('click', e => { const a = e.target.closest('[data-privacy]'); if (a && !a.closest('dialog')) { e.preventDefault(); privacy(); } });
+
+/* =====================================================================
+   Autenticación y sesión
+   ===================================================================== */
+const role = () => S ? S.rol : 'publico';
+const ALLOWED = { publico: ['inicio', 'registro', 'login'], guardia: ['inicio', 'registro', 'control'], admin: ['inicio', 'registro', 'lista', 'reportes', 'admin'] };
+const HOME = { admin: 'reportes', guardia: 'control', publico: 'inicio' };
+const NAVS = {
+  publico: [['inicio', 'Inicio', 'home'], ['registro', 'Registrar', 'plus'], ['login', 'Personal', 'lock']],
+  guardia: [['inicio', 'Inicio', 'home'], ['control', 'Ingreso', 'shield'], ['registro', 'Registrar', 'plus']],
+  admin: [['inicio', 'Inicio', 'home'], ['registro', 'Registrar', 'plus'], ['lista', 'Visitantes', 'list'], ['reportes', 'Reportes', 'chart'], ['admin', 'Admin', 'cog']]
+};
+let pendingView = null, lastAct = Date.now();
+
+function tryLogin(usuario, clave) {
+  const f = read(FAIL_KEY, { n: 0, until: 0 });
+  if (f.until > Date.now()) return { err: `Demasiados intentos fallidos. Espera ${Math.ceil((f.until - Date.now()) / 1000)} segundos.` };
+  const u = users.find(x => x.usuario === usuario.trim().toLowerCase());
+  const ok = u && u.activo && Seg.hashPw(clave, u.salt) === u.hash;
+  if (!ok) {
+    f.n++; if (f.n >= 5) { f.until = Date.now() + 60000; f.n = 0; }
+    localStorage.setItem(FAIL_KEY, JSON.stringify(f)); log('Intento de acceso fallido', usuario.slice(0, 30));
+    return { err: u && !u.activo ? 'Esta cuenta está desactivada. Consulta con la administración.' : 'Usuario o contraseña incorrectos.' };
+  }
+  localStorage.removeItem(FAIL_KEY);
+  S = { usuario: u.usuario, nombre: u.nombre, rol: u.rol, turno: u.turno };
+  sessionStorage.setItem(SESS_KEY, JSON.stringify(S)); lastAct = Date.now();
+  log('Inicio de sesión', u.rol === 'guardia' ? `Turno ${u.turno}` : 'Administración');
+  return { user: u };
+}
+function logout(msg) {
+  if (S) log('Cierre de sesión', msg ? 'por inactividad' : '');
+  S = null; sessionStorage.removeItem(SESS_KEY); clearPII(); applyRole();
+  if (location.hash === '#inicio' || !location.hash) route(); else location.hash = '#inicio';
+  toast(msg || 'Sesión cerrada');
+}
+function clearPII() { ['#tbody', '#tbodyCtl', '#verifyResult', '#tbodyLog', '#userList', '#kpis'].forEach(s => { const el = $(s); if (el) el.innerHTML = ''; }); closeModal(); }
+['click', 'keydown', 'touchstart', 'scroll'].forEach(ev => addEventListener(ev, () => { lastAct = Date.now(); }, { passive: true }));
+setInterval(() => { if (S && Date.now() - lastAct > IDLE_MS) logout('Sesión cerrada por inactividad'); }, 20000);
+
+function applyRole() {
+  const r = role(); document.body.dataset.role = r;
+  $('#nav').innerHTML = NAVS[r].map(([v, l, i]) => `<a href="#${v}" data-view="${v}">${ICON[i]}<span>${l}</span></a>`).join('');
+  $$('[data-only]').forEach(el => el.classList.toggle('hidden', !el.dataset.only.split(' ').includes(r)));
+  $('#sessionChip').classList.toggle('hidden', !S);
+  $('#footLogin').classList.toggle('hidden', !!S); $('#footLogin').previousElementSibling.classList.toggle('hidden', !!S);
+  if (S) { $('#sessName').textContent = S.nombre; $('#sessRole').textContent = S.rol === 'admin' ? 'Administración' : `Seguridad · turno ${S.turno.toLowerCase()}`; $('#sessAvatar').textContent = S.nombre.trim().charAt(0).toUpperCase(); }
+}
+$('#btnLogout').onclick = () => logout();
+
+/* Login */
+const fLogin = $('#formLogin');
+$('#pwEye').onclick = () => { const i = $('#lp'); i.type = i.type === 'password' ? 'text' : 'password'; };
+fLogin.addEventListener('submit', e => {
+  e.preventDefault();
+  $$('.field', fLogin).forEach(f => f.classList.remove('err'));
+  const u = $('#lu').value.trim(), p = $('#lp').value;
+  const bad = (id, m) => { const f = $('#' + id).closest('.field'); f.classList.add('err'); f.querySelector('.msg').textContent = m; };
+  if (!u) return bad('lu', 'Ingresa tu usuario');
+  if (!p) return bad('lp', 'Ingresa tu contraseña');
+  const res = tryLogin(u, p);
+  if (res.err) { bad('lp', res.err); return; }
+  fLogin.reset(); applyRole();
+  if (res.user.cambiar) { forcePw(res.user); return; }
+  goAfterLogin(); toast(`Bienvenido/a, ${S.nombre}`);
+});
+function goAfterLogin() { const to = pendingView && ALLOWED[role()].includes(pendingView) ? pendingView : HOME[role()]; pendingView = null; location.hash = '#' + to; }
+
+function pwForm(id, withCurrent) {
+  return `<form id="${id}" class="pw-form" novalidate autocomplete="off">
+    ${withCurrent ? `<div class="field" data-f="pc"><label>Contraseña actual</label><input type="password" name="pc" autocomplete="current-password"><span class="msg"></span></div>` : ''}
+    <div class="field" data-f="p1"><label>Nueva contraseña</label><input type="password" name="p1" autocomplete="new-password" placeholder="Mínimo 8 caracteres, con letras y números"><span class="msg"></span></div>
+    <div class="field" data-f="p2"><label>Repite la nueva contraseña</label><input type="password" name="p2" autocomplete="new-password"><span class="msg"></span></div>
+  </form>`;
+}
+function readPw(form, u) {
+  $$('.field', form).forEach(f => f.classList.remove('err'));
+  const bad = (n, m) => { const f = form.elements[n].closest('.field'); f.classList.add('err'); f.querySelector('.msg').textContent = m; return null; };
+  if (form.elements.pc && Seg.hashPw(form.elements.pc.value, u.salt) !== u.hash) return bad('pc', 'La contraseña actual no es correcta');
+  const p1 = form.elements.p1.value, p2 = form.elements.p2.value;
+  if (!pwOk(p1)) return bad('p1', 'Mínimo 8 caracteres, con letras y números');
+  if (p1 === 'Asesora#2026' || p1 === 'Manana#2026' || p1 === 'Tarde#2026') return bad('p1', 'Elige una contraseña distinta a la inicial');
+  if (p1 !== p2) return bad('p2', 'Las contraseñas no coinciden');
+  return p1;
+}
+function setPw(u, pw, cambiar) { u.salt = Seg.randomString(12, 'abcdefghijklmnopqrstuvwxyz0123456789'); u.hash = Seg.hashPw(pw, u.salt); u.cambiar = cambiar; saveUsers(); }
+
+function forcePw(user) {
+  const u = users.find(x => x.usuario === user.usuario);
+  openModal(`${mHead('Primer ingreso', 'Crea tu contraseña', false)}<div class="m-body"><p class="muted" style="margin-bottom:1rem">Por seguridad, debes reemplazar la contraseña inicial antes de continuar.</p>${pwForm('formForce', false)}</div>
+  <div class="m-foot"><button class="btn btn-outline" id="mCancelForce">Cancelar</button><button class="btn btn-primary" id="mSavePw">Guardar y continuar</button></div>`, { lock: true });
+  const go = () => { const p = readPw($('#formForce'), u); if (!p) return; setPw(u, p, false); log('Cambio de contraseña', 'primer ingreso'); closeModal(); goAfterLogin(); toast(`Contraseña actualizada. Bienvenido/a, ${S.nombre}`); };
+  $('#mSavePw').onclick = go; $('#formForce').addEventListener('submit', e => { e.preventDefault(); go(); });
+  $('#mCancelForce').onclick = () => { closeModal(); logout(); };
+}
+
+/* =====================================================================
+   Navegación
+   ===================================================================== */
+const VIEWS = ['inicio', 'registro', 'lista', 'reportes', 'login', 'control', 'admin'];
+let currentTab = 'individual';
 function route() {
-  let v = location.hash.replace('#', '') || 'inicio'; if (!views.includes(v)) v = 'inicio';
+  let v = location.hash.replace('#', '') || 'inicio'; if (!VIEWS.includes(v)) v = 'inicio';
+  if (!ALLOWED[role()].includes(v)) {
+    if (!S && ['control', 'lista', 'reportes', 'admin'].includes(v)) { pendingView = v; location.replace('#login'); toast('Inicia sesión para continuar', 'bad'); return; }
+    location.replace('#' + (S ? HOME[role()] : 'inicio')); return;
+  }
+  if (v === 'login' && S) { location.replace('#' + HOME[role()]); return; }
   $$('.view').forEach(s => s.classList.toggle('active', s.id === 'view-' + v));
   $$('.nav a').forEach(a => a.classList.toggle('active', a.dataset.view === v));
   document.title = `${$('#view-' + v).dataset.title} · Casa de la Identidad Regional`;
-  window.scrollTo({ top: 0, behavior: 'instant' in window ? 'instant' : 'auto' });
+  window.scrollTo(0, 0);
   if (v === 'inicio') renderHero();
   if (v === 'lista') renderList(true);
   if (v === 'reportes') renderReports();
+  if (v === 'control') renderControl();
+  if (v === 'admin') renderAdmin();
   if (v === 'registro') { $('#successBox').classList.add('hidden'); showForm(currentTab); }
+  if (v === 'login') setTimeout(() => $('#lu').focus({ preventScroll: true }), 50);
 }
 window.addEventListener('hashchange', route);
-document.addEventListener('click', e => {
-  const a = e.target.closest('[data-go]');
-  if (a) { currentTab = a.dataset.go; if (location.hash === '#registro') showForm(currentTab); }
-});
+document.addEventListener('click', e => { const a = e.target.closest('[data-go]'); if (a) { currentTab = a.dataset.go; if (location.hash === '#registro') showForm(currentTab); } });
 
-/* ---------- Contadores animados ---------- */
+/* =====================================================================
+   Inicio: contadores, galería
+   ===================================================================== */
 function countUp(el, to) {
   const from = Number(el.dataset.count || 0); el.dataset.count = to;
   if (matchMedia('(prefers-reduced-motion:reduce)').matches || from === to) { el.textContent = fmtN(to); return; }
@@ -118,31 +303,46 @@ function renderHero() {
   countUp($('#hsHoy'), sum(data.filter(r => r.fecha === today()).map(personas)));
   countUp($('#hsGrupos'), data.filter(r => r.tipo === 'grupal').length);
 }
+const car = $('#carousel'); let carPause = false;
+const carStep = () => (car.querySelector('figure')?.getBoundingClientRect().width || 300) + 16;
+$('#carNext').onclick = () => car.scrollBy({ left: carStep(), behavior: 'smooth' });
+$('#carPrev').onclick = () => car.scrollBy({ left: -carStep(), behavior: 'smooth' });
+['mouseenter', 'focusin', 'touchstart', 'pointerdown'].forEach(e => car.addEventListener(e, () => carPause = true, { passive: true }));
+['mouseleave', 'focusout'].forEach(e => car.addEventListener(e, () => carPause = false));
+setInterval(() => {
+  if (carPause || document.hidden || !$('#view-inicio').classList.contains('active') || matchMedia('(prefers-reduced-motion:reduce)').matches) return;
+  if (car.scrollLeft + car.clientWidth >= car.scrollWidth - 8) car.scrollTo({ left: 0, behavior: 'smooth' }); else car.scrollBy({ left: carStep(), behavior: 'smooth' });
+}, 4200);
+const lb = $('#lightbox');
+car.addEventListener('click', e => { const f = e.target.closest('figure'); if (!f) return; $('#lbImg').src = f.querySelector('img').src; $('#lbImg').alt = f.querySelector('img').alt; $('#lbCap').textContent = f.querySelector('figcaption').textContent; lb.showModal(); });
+$('#lbClose').onclick = () => lb.close(); lb.addEventListener('click', e => { if (e.target === lb) lb.close(); });
 
-/* ---------- Formularios ---------- */
-let currentTab = 'individual';
+/* =====================================================================
+   Formularios de registro
+   ===================================================================== */
 const opt = (arr, sel, ph) => (ph ? `<option value="">${ph}</option>` : '') + arr.map(x => `<option ${x === sel ? 'selected' : ''}>${esc(x)}</option>`).join('');
 const field = (id, label, input, full) => `<div class="field ${full ? 'full' : ''}" data-f="${id}"><label for="${id}">${label}</label>${input}<span class="msg"></span></div>`;
 
-function formHTML(tipo, v = {}, ns = '') {
+function formHTML(tipo, v = {}, ns = '', consent = false) {
   const id = n => ns + n;
   const lugares = `<datalist id="${id('lugares')}">${LUGARES.map(l => `<option value="${esc(l)}">`).join('')}</datalist>`;
   const fecha = field(id('fecha'), 'Fecha de visita', `<input type="date" id="${id('fecha')}" name="fecha" max="${today()}" value="${esc(v.fecha || today())}">`);
   const proc = field(id('procedencia'), 'Lugar de procedencia', `<input id="${id('procedencia')}" name="procedencia" list="${id('lugares')}" placeholder="Distrito, provincia, región o país" maxlength="60" value="${esc(v.procedencia || '')}">`);
   const motivo = field(id('motivo'), 'Motivo de visita', `<select id="${id('motivo')}" name="motivo">${opt(MOTIVOS, v.motivo, 'Selecciona…')}</select>`);
+  const cons = consent ? `<div class="field full consent" data-f="consent"><label class="check-l"><input type="checkbox" name="consent" id="${id('consent')}"><span>Autorizo el tratamiento de mis datos personales para el control de ingreso y fines estadísticos, según el <a href="#" data-privacy>Aviso de privacidad</a> (Ley N.° 29733).</span></label><span class="msg"></span></div>` : '';
   if (tipo === 'individual') return `
-    <h2>${ICON.user.replace('<svg', '<svg width="26" height="26"')}Visitante individual</h2>
+    <h2>${small(ICON.user, 26)}Visitante individual</h2>
     ${field(id('nombre'), 'Nombres y apellidos', `<input id="${id('nombre')}" name="nombre" placeholder="Ej. María Quispe Vásquez" maxlength="90" value="${esc(v.nombre || '')}">`, true)}
-    ${field(id('edad'), 'Edad', `<input type="number" inputmode="numeric" id="${id('edad')}" name="edad" min="0" max="120" placeholder="Años" value="${esc(v.edad ?? '')}">`)}
+    ${field(id('edad'), 'Edad', `<input type="number" inputmode="numeric" id="${id('edad')}" name="edad" min="0" max="120" placeholder="Años" value="${esc(v.edad ?? '')}"><small class="hint">Menores de 18 años: debe registrarlos su padre, madre o tutor.</small>`)}
     ${field(id('ocupacion'), 'Ocupación', `<input id="${id('ocupacion')}" name="ocupacion" list="${id('ocup')}" placeholder="Ej. Estudiante" maxlength="50" value="${esc(v.ocupacion || '')}"><datalist id="${id('ocup')}">${OCUPACIONES.map(o => `<option value="${o}">`).join('')}</datalist>`)}
-    ${proc}${motivo}${fecha}${lugares}`;
+    ${proc}${motivo}${fecha}${cons}${lugares}`;
   return `
-    <h2>${ICON.group.replace('<svg', '<svg width="26" height="26"')}Visita grupal</h2>
+    <h2>${small(ICON.group, 26)}Visita grupal</h2>
     ${field(id('institucion'), 'Nombre de la institución u organización', `<input id="${id('institucion')}" name="institucion" placeholder="Ej. I.E. César Vallejo" maxlength="100" value="${esc(v.institucion || '')}">`, true)}
     ${field(id('responsable'), 'Docente o responsable del grupo', `<input id="${id('responsable')}" name="responsable" placeholder="Nombre completo" maxlength="90" value="${esc(v.responsable || '')}">`)}
     ${field(id('cantidad'), 'Cantidad de visitantes', `<input type="number" inputmode="numeric" id="${id('cantidad')}" name="cantidad" min="1" max="1000" placeholder="N.º de personas" value="${esc(v.cantidad ?? '')}">`)}
     ${field(id('nivel'), 'Nivel educativo', `<select id="${id('nivel')}" name="nivel">${opt(NIVELES, v.nivel, 'Selecciona…')}</select>`)}
-    ${proc}${motivo}${fecha}${lugares}`;
+    ${proc}${motivo}${fecha}${cons}${lugares}`;
 }
 
 function validate(form, tipo) {
@@ -161,11 +361,11 @@ function validate(form, tipo) {
     req('nivel', 'Selecciona un nivel');
   }
   req('procedencia'); req('motivo', 'Selecciona un motivo');
-  if (!req('fecha')) { /* ya marcado */ } else if (g('fecha') > today()) fail('fecha', 'La fecha no puede ser futura');
-  if (first) first.querySelector('input,select').focus({ preventScroll: false });
+  if (req('fecha') && g('fecha') > today()) fail('fecha', 'La fecha no puede ser futura');
+  if (form.elements.consent && !form.elements.consent.checked) fail('consent', 'Debes aceptar el tratamiento de datos para continuar');
+  if (first) first.querySelector('input,select').focus();
   return ok;
 }
-
 function readForm(form, tipo) {
   const g = n => form.elements[n].value.trim();
   const base = { tipo, procedencia: title(g('procedencia')), motivo: g('motivo'), fecha: g('fecha') };
@@ -175,139 +375,210 @@ function readForm(form, tipo) {
 }
 
 const fInd = $('#formIndividual'), fGru = $('#formGrupal');
+const actions = '<div class="form-actions"><button type="reset" class="btn btn-outline">Limpiar</button><button class="btn btn-primary">Guardar registro</button></div>';
 function buildForms() {
-  fInd.innerHTML = formHTML('individual', {}, 'i_') + `<div class="form-actions"><button type="reset" class="btn btn-outline">Limpiar</button><button class="btn btn-primary">Guardar registro</button></div>`;
-  fGru.innerHTML = formHTML('grupal', {}, 'g_') + `<div class="form-actions"><button type="reset" class="btn btn-outline">Limpiar</button><button class="btn btn-primary">Guardar registro</button></div>`;
+  fInd.innerHTML = formHTML('individual', {}, 'i_', true) + actions;
+  fGru.innerHTML = formHTML('grupal', {}, 'g_', true) + actions;
 }
 function showForm(tab) {
   currentTab = tab;
-  $$('.seg').forEach(b => { const on = b.dataset.tab === tab; b.classList.toggle('active', on); b.setAttribute('aria-selected', on); });
+  $$('.seg[data-tab]').forEach(b => { const on = b.dataset.tab === tab; b.classList.toggle('active', on); b.setAttribute('aria-selected', on); });
   fInd.classList.toggle('hidden', tab !== 'individual'); fGru.classList.toggle('hidden', tab !== 'grupal');
 }
-$$('.seg').forEach(b => b.onclick = () => { $('#successBox').classList.add('hidden'); showForm(b.dataset.tab); });
+$$('.seg[data-tab]').forEach(b => b.onclick = () => { $('#successBox').classList.add('hidden'); showForm(b.dataset.tab); });
+
+let lastCode = '';
 [[fInd, 'individual'], [fGru, 'grupal']].forEach(([form, tipo]) => {
   form.addEventListener('submit', e => {
     e.preventDefault();
     if (!validate(form, tipo)) { toast('Revisa los campos marcados', 'bad'); return; }
-    const rec = { id: uid(), creado: Date.now(), ...readForm(form, tipo) };
-    data.push(rec); save();
-    form.reset(); buildForms(); form.classList.add('hidden'); fInd.classList.add('hidden'); fGru.classList.add('hidden');
-    $('#successMsg').textContent = tipo === 'individual'
-      ? `Se registró la visita de ${rec.nombre}.`
-      : `Se registró la visita de ${rec.institucion} con ${rec.cantidad} ${rec.cantidad === 1 ? 'persona' : 'personas'}.`;
-    $('#successBox').classList.remove('hidden'); window.scrollTo({ top: 0, behavior: 'smooth' });
-    toast('Registro guardado correctamente');
+    const rec = { id: uid(), codigo: newCode(), creado: Date.now(), consent: { at: Date.now() }, ingreso: null, ...readForm(form, tipo) };
+    data.push(rec); save(); if (S) log('Registro nuevo', `${rec.codigo} · ${nameOf(rec)}`);
+    buildForms(); fInd.classList.add('hidden'); fGru.classList.add('hidden');
+    showSuccess(rec);
   });
   form.addEventListener('input', e => e.target.closest('.field')?.classList.remove('err'));
+  form.addEventListener('change', e => e.target.closest('.field')?.classList.remove('err'));
 });
-$('#btnOtro').onclick = () => { $('#successBox').classList.add('hidden'); buildForms(); showForm(currentTab); };
+function showSuccess(rec) {
+  lastCode = rec.codigo;
+  $('#successMsg').textContent = rec.tipo === 'individual' ? `Se registró la visita de ${rec.nombre}.` : `Se registró la visita de ${rec.institucion} con ${rec.cantidad} ${rec.cantidad === 1 ? 'persona' : 'personas'}.`;
+  $('#ticketCode').textContent = rec.codigo;
+  $('#ticketInfo').textContent = `Visita del ${fmtDate(rec.fecha)} · Muestra este código al guardia de seguridad al ingresar.`;
+  const qr = $('#ticketQR'); qr.innerHTML = '';
+  if (window.qrcode) { try { const q = window.qrcode(0, 'M'); q.addData(rec.codigo); q.make(); qr.innerHTML = q.createSvgTag({ cellSize: 6, margin: 2, scalable: true }); } catch { } }
+  const after = $('#btnAfter');
+  after.classList.toggle('hidden', !S);
+  if (S) { after.href = S.rol === 'admin' ? '#lista' : '#control'; after.textContent = S.rol === 'admin' ? 'Ver lista de visitantes' : 'Ir al control de ingreso'; }
+  $('#successBox').classList.remove('hidden'); window.scrollTo({ top: 0, behavior: 'smooth' });
+  toast('Registro guardado correctamente');
+}
+$('#btnCopy').onclick = async () => { try { await navigator.clipboard.writeText(lastCode); toast('Código copiado'); } catch { prompt('Copia tu código:', lastCode); } };
+$('#btnOtro').onclick = () => { $('#successBox').classList.add('hidden'); showForm(currentTab); window.scrollTo({ top: 0 }); };
 
-/* ---------- Lista ---------- */
-const F = { q: '', desde: '', hasta: '', tipo: '', proc: '', orden: 'fecha-desc' };
+/* =====================================================================
+   Control de ingreso (guardias)
+   ===================================================================== */
+let ctlTab = 'mios', ctlQ = '';
+const ingBadge = r => r.ingreso ? `<span class="badge ok">${small(ICON.check, 12)}${hhmm(r.ingreso.at)} · ${esc(r.ingreso.turno)}</span>` : '<span class="badge pend">Pendiente</span>';
+const typeBadge = r => `<span class="badge ${r.tipo}">${r.tipo === 'grupal' ? small(ICON.group) + 'Grupal' : small(ICON.user) + 'Individual'}</span>`;
+const who = r => `<td class="main who"><b>${esc(nameOf(r))}</b><small>${r.tipo === 'grupal' ? 'Resp.: ' + esc(r.responsable) + ' · ' + esc(r.nivel) : esc(r.ocupacion) + ' · ' + r.edad + ' años'}</small></td>`;
+const viewBtn = id => `<button class="ibtn" data-act="ver" data-id="${id}" aria-label="Ver registro" title="Ver">${ICON.eye}</button>`;
+
+function ctlSets() {
+  const hoy = today();
+  return { mios: data.filter(r => r.ingreso && r.ingreso.turno === S.turno && isoOf(r.ingreso.at) === hoy).sort((a, b) => b.ingreso.at - a.ingreso.at),
+           pend: data.filter(r => r.fecha === hoy && !r.ingreso).sort((a, b) => nameOf(a).localeCompare(nameOf(b), 'es')) };
+}
+function renderControl() {
+  if (!S || S.rol !== 'guardia') return;
+  $('#ctlTurno').textContent = `Turno ${S.turno} · ${new Date().toLocaleDateString('es-PE', { weekday: 'long', day: 'numeric', month: 'long' })}`;
+  const { mios, pend } = ctlSets();
+  $('#stMios').textContent = mios.length; $('#stMiosP').textContent = `${fmtN(sum(mios.map(personas)))} personas`;
+  $('#stPend').textContent = pend.length; $('#stPendP').textContent = `${fmtN(sum(pend.map(personas)))} personas`;
+  $$('.seg[data-ctl]').forEach(b => b.classList.toggle('active', b.dataset.ctl === ctlTab));
+  $('#ctlSearchBox').classList.toggle('hidden', ctlTab !== 'pend');
+  let rows = ctlTab === 'mios' ? mios : pend;
+  if (ctlTab === 'pend' && ctlQ) { const q = norm(ctlQ); rows = rows.filter(r => [r.nombre, r.institucion, r.responsable, r.codigo].some(x => norm(x).includes(q))); }
+  $('#theadCtl').innerHTML = ctlTab === 'mios'
+    ? '<tr><th>Hora</th><th>Código</th><th>Tipo</th><th>Visitante / Institución</th><th class="num">Personas</th><th class="actions-h">Ver</th></tr>'
+    : '<tr><th>Código</th><th>Tipo</th><th>Visitante / Institución</th><th>Procedencia</th><th class="num">Personas</th><th class="actions-h">Acción</th></tr>';
+  $('#tbodyCtl').innerHTML = rows.map(r => ctlTab === 'mios'
+    ? `<tr><td data-label="Hora"><b>${hhmm(r.ingreso.at)}</b></td><td data-label="Código"><span class="code">${esc(r.codigo)}</span></td><td data-label="Tipo">${typeBadge(r)}</td>${who(r)}<td class="num" data-label="Personas"><span class="pcount">${personas(r)}</span></td><td class="acts"><div class="actions">${viewBtn(r.id)}</div></td></tr>`
+    : `<tr><td data-label="Código"><span class="code">${esc(r.codigo)}</span></td><td data-label="Tipo">${typeBadge(r)}</td>${who(r)}<td data-label="Procedencia">${esc(r.procedencia)}</td><td class="num" data-label="Personas"><span class="pcount">${personas(r)}</span></td><td class="acts"><div class="actions"><button class="btn btn-primary sm" data-verify="${esc(r.codigo)}">Verificar</button></div></td></tr>`).join('');
+  $('#tablaCtl').classList.toggle('hidden', !rows.length);
+  $('#emptyCtl').classList.toggle('hidden', !!rows.length);
+  $('#emptyCtlT').textContent = ctlTab === 'mios' ? 'Aún no hay ingresos en tu turno' : (ctlQ ? 'Sin coincidencias' : 'No hay visitantes pendientes hoy');
+  $('#emptyCtlP').textContent = ctlTab === 'mios' ? 'Cuando confirmes ingresos aparecerán aquí.' : 'Los registros de hoy que aún no ingresaron aparecerán aquí.';
+}
+$$('.seg[data-ctl]').forEach(b => b.onclick = () => { ctlTab = b.dataset.ctl; renderControl(); });
+$('#ctlSearch').addEventListener('input', e => { ctlQ = e.target.value; renderControl(); });
+$('#tbodyCtl').addEventListener('click', e => {
+  const v = e.target.closest('[data-verify]'); if (v) { $('#codeIn').value = v.dataset.verify; verify(v.dataset.verify); window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
+  const a = e.target.closest('[data-act="ver"]'); if (a) { const r = data.find(x => x.id === a.dataset.id); if (r) viewRecord(r, false); }
+});
+
+const dlItem = (k, v, full) => `<div class="${full ? 'full' : ''}"><small>${k}</small><b>${esc(v)}</b></div>`;
+function detailGrid(r) {
+  const g = r.tipo === 'grupal';
+  return `<div class="dl">${g ? dlItem('Institución u organización', r.institucion, true) + dlItem('Docente o responsable', r.responsable) + dlItem('Cantidad de visitantes', r.cantidad) + dlItem('Nivel educativo', r.nivel)
+    : dlItem('Nombres y apellidos', r.nombre, true) + dlItem('Edad', r.edad + ' años') + dlItem('Ocupación', r.ocupacion)}
+    ${dlItem('Lugar de procedencia', r.procedencia)}${dlItem('Motivo de visita', r.motivo)}${dlItem('Fecha de visita', fmtDate(r.fecha))}</div>`;
+}
+const fCode = $('#formVerify'), codeIn = $('#codeIn');
+codeIn.addEventListener('input', () => { codeIn.value = codeIn.value.toUpperCase().replace(/[^A-Z0-9-]/g, ''); });
+fCode.addEventListener('submit', e => { e.preventDefault(); verify(codeIn.value); });
+function verify(raw) {
+  let c = raw.trim().toUpperCase().replace(/\s+/g, ''); if (/^[A-Z0-9]{5}$/.test(c)) c = 'CIR-' + c;
+  const box = $('#verifyResult');
+  if (!c) { box.innerHTML = ''; return; }
+  const r = data.find(x => x.codigo === c);
+  if (!r) { log('Código no encontrado', c); box.innerHTML = `<div class="vres bad"><div class="vicon">${ICON.x}</div><div><h3>Código no registrado</h3><p>El código <b>${esc(c)}</b> no existe. Revisa que esté bien escrito o búscalo por nombre en “Pendientes de hoy”.</p></div></div>`; return; }
+  let state, body = '';
+  if (r.ingreso) { state = 'warn'; body = `<p><b>Este código ya fue utilizado.</b> Ingresó a las ${hhmm(r.ingreso.at)} (turno ${esc(r.ingreso.turno)}) · verificado por ${esc(r.ingreso.por)}.</p>`; }
+  else if (r.fecha !== today()) { state = 'warn'; body = `<p><b>No corresponde a hoy.</b> Este registro es para el ${fmtDate(r.fecha)}. Pide al visitante que registre una nueva visita.</p>`; }
+  else { state = 'ok'; body = `<p><b>Registro válido para hoy.</b> Verifica los datos y confirma el ingreso.</p>`; }
+  box.innerHTML = `<div class="vres ${state}"><div class="vicon">${state === 'ok' ? ICON.check : ICON.warn}</div><div class="vbody"><h3>${esc(nameOf(r))} <span class="code">${esc(r.codigo)}</span></h3>${body}${detailGrid(r)}
+    ${state === 'ok' ? `<button class="btn btn-gold btn-block" id="btnConfirm">Confirmar ingreso · ${personas(r)} ${personas(r) === 1 ? 'persona' : 'personas'}</button>` : ''}</div></div>`;
+  if (state === 'ok') $('#btnConfirm').onclick = () => {
+    r.ingreso = { at: Date.now(), turno: S.turno, por: S.usuario }; save();
+    log('Ingreso confirmado', `${r.codigo} · ${nameOf(r)} · ${personas(r)} pers.`);
+    codeIn.value = '';
+    box.innerHTML = `<div class="vres ok"><div class="vicon">${ICON.check}</div><div><h3>Ingreso registrado</h3><p><b>${esc(nameOf(r))}</b> · ${hhmm(r.ingreso.at)} · turno ${esc(S.turno)}</p></div></div>`;
+    toast('Ingreso confirmado'); renderControl();
+  };
+}
+
+/* =====================================================================
+   Lista de visitantes (administración)
+   ===================================================================== */
+const F = { q: '', desde: '', hasta: '', tipo: '', proc: '', estado: '', orden: 'fecha-desc' };
 let shown = 15;
-const norm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
-
 function filtered() {
   const q = norm(F.q);
-  let rows = data.filter(r =>
-    (!q || [r.nombre, r.institucion, r.responsable].some(x => norm(x).includes(q))) &&
+  const rows = data.filter(r =>
+    (!q || [r.nombre, r.institucion, r.responsable, r.codigo].some(x => norm(x).includes(q))) &&
     (!F.desde || r.fecha >= F.desde) && (!F.hasta || r.fecha <= F.hasta) &&
-    (!F.tipo || r.tipo === F.tipo) && (!F.proc || r.procedencia === F.proc));
-  const name = r => norm(r.tipo === 'grupal' ? r.institucion : r.nombre);
-  const sorters = { 'fecha-desc': (a, b) => b.fecha.localeCompare(a.fecha) || b.creado - a.creado, 'fecha-asc': (a, b) => a.fecha.localeCompare(b.fecha) || a.creado - b.creado, nombre: (a, b) => name(a).localeCompare(name(b)), personas: (a, b) => personas(b) - personas(a) };
+    (!F.tipo || r.tipo === F.tipo) && (!F.proc || r.procedencia === F.proc) &&
+    (!F.estado || (F.estado === 'si' ? !!r.ingreso : !r.ingreso)));
+  const nm = r => norm(nameOf(r));
+  const sorters = { 'fecha-desc': (a, b) => b.fecha.localeCompare(a.fecha) || b.creado - a.creado, 'fecha-asc': (a, b) => a.fecha.localeCompare(b.fecha) || a.creado - b.creado, nombre: (a, b) => nm(a).localeCompare(nm(b)), personas: (a, b) => personas(b) - personas(a) };
   return rows.sort(sorters[F.orden]);
 }
-
 function fillProcSelect() {
-  const sel = $('#fProc'), cur = F.proc;
-  const vals = [...new Set(data.map(r => r.procedencia))].sort((a, b) => a.localeCompare(b, 'es'));
-  sel.innerHTML = '<option value="">Todas</option>' + vals.map(v => `<option ${v === cur ? 'selected' : ''}>${esc(v)}</option>`).join('');
+  const sel = $('#fProc'), vals = [...new Set(data.map(r => r.procedencia))].sort((a, b) => a.localeCompare(b, 'es'));
+  sel.innerHTML = '<option value="">Todas</option>' + vals.map(v => `<option ${v === F.proc ? 'selected' : ''}>${esc(v)}</option>`).join('');
 }
-
 function renderList(reset) {
+  if (role() !== 'admin') return;
   if (reset) shown = 15;
   fillProcSelect();
-  const rows = filtered(), total = rows.length, vis = rows.slice(0, shown);
-  const ppl = sum(rows.map(personas));
+  const rows = filtered(), total = rows.length, vis = rows.slice(0, shown), ppl = sum(rows.map(personas));
   $('#resultCount').textContent = `${fmtN(total)} ${total === 1 ? 'registro' : 'registros'} · ${fmtN(ppl)} ${ppl === 1 ? 'persona' : 'personas'}`;
   const chips = [];
-  if (F.q) chips.push(`“${F.q}”`); if (F.tipo) chips.push(F.tipo === 'individual' ? 'Individual' : 'Grupal');
-  if (F.proc) chips.push(F.proc); if (F.desde) chips.push('Desde ' + fmtDate(F.desde)); if (F.hasta) chips.push('Hasta ' + fmtDate(F.hasta));
+  if (F.q) chips.push(`“${F.q}”`); if (F.tipo) chips.push(F.tipo === 'individual' ? 'Individual' : 'Grupal'); if (F.proc) chips.push(F.proc);
+  if (F.estado) chips.push(F.estado === 'si' ? 'Ingresaron' : 'Pendientes'); if (F.desde) chips.push('Desde ' + fmtDate(F.desde)); if (F.hasta) chips.push('Hasta ' + fmtDate(F.hasta));
   $('#resultChips').innerHTML = chips.map(c => `<span class="chip">${esc(c)}</span>`).join('');
-  $('#filterDot').classList.toggle('hidden', !(F.desde || F.hasta || F.tipo || F.proc));
-  $('#emptyList').classList.toggle('hidden', total > 0);
-  $('#tabla').classList.toggle('hidden', total === 0);
-  $('#btnMas').classList.toggle('hidden', total <= shown);
-  $('#btnMas').textContent = `Mostrar más registros (${total - shown > 0 ? total - shown : 0} restantes)`;
-  $('#tbody').innerHTML = vis.map((r, i) => {
-    const g = r.tipo === 'grupal';
-    return `<tr style="animation-delay:${Math.min(i, 15) * 25}ms">
+  $('#filterDot').classList.toggle('hidden', !(F.desde || F.hasta || F.tipo || F.proc || F.estado));
+  $('#emptyList').classList.toggle('hidden', total > 0); $('#tabla').classList.toggle('hidden', total === 0);
+  $('#btnMas').classList.toggle('hidden', total <= shown); $('#btnMas').textContent = `Mostrar más registros (${Math.max(0, total - shown)} restantes)`;
+  $('#tbody').innerHTML = vis.map((r, i) => `<tr style="animation-delay:${Math.min(i, 15) * 25}ms">
       <td data-label="Fecha">${fmtDate(r.fecha)}</td>
-      <td data-label="Tipo"><span class="badge ${r.tipo}">${g ? ICON.group.replace('<svg', '<svg width="14" height="14"') + 'Grupal' : ICON.user.replace('<svg', '<svg width="14" height="14"') + 'Individual'}</span></td>
-      <td class="main who"><b>${esc(g ? r.institucion : r.nombre)}</b><small>${g ? 'Resp.: ' + esc(r.responsable) + ' · ' + esc(r.nivel) : esc(r.ocupacion) + ' · ' + r.edad + ' años'}</small></td>
+      <td data-label="Código"><span class="code">${esc(r.codigo || '—')}</span></td>
+      <td data-label="Tipo">${typeBadge(r)}</td>${who(r)}
       <td data-label="Procedencia">${esc(r.procedencia)}</td>
       <td data-label="Motivo">${esc(r.motivo)}</td>
       <td class="num" data-label="Personas"><span class="pcount">${personas(r)}</span></td>
-      <td class="acts"><div class="actions">
-        <button class="ibtn" data-act="ver" data-id="${r.id}" aria-label="Ver registro" title="Ver">${ICON.eye}</button>
+      <td data-label="Ingreso">${ingBadge(r)}</td>
+      <td class="acts"><div class="actions">${viewBtn(r.id)}
         <button class="ibtn" data-act="edit" data-id="${r.id}" aria-label="Editar registro" title="Editar">${ICON.edit}</button>
-        <button class="ibtn del" data-act="del" data-id="${r.id}" aria-label="Eliminar registro" title="Eliminar">${ICON.del}</button>
-      </div></td></tr>`;
-  }).join('');
+        <button class="ibtn del" data-act="del" data-id="${r.id}" aria-label="Eliminar registro" title="Eliminar">${ICON.del}</button></div></td></tr>`).join('');
 }
-
 let tq; $('#q').addEventListener('input', e => { clearTimeout(tq); tq = setTimeout(() => { F.q = e.target.value; renderList(true); }, 150); });
-[['fDesde', 'desde'], ['fHasta', 'hasta'], ['fTipo', 'tipo'], ['fProc', 'proc'], ['fOrden', 'orden']].forEach(([id, k]) => $('#' + id).addEventListener('change', e => { F[k] = e.target.value; renderList(true); }));
-$('#btnLimpiar').onclick = () => { Object.assign(F, { q: '', desde: '', hasta: '', tipo: '', proc: '', orden: 'fecha-desc' }); ['q', 'fDesde', 'fHasta', 'fTipo', 'fProc'].forEach(i => $('#' + i).value = ''); $('#fOrden').value = 'fecha-desc'; renderList(true); };
+[['fDesde', 'desde'], ['fHasta', 'hasta'], ['fTipo', 'tipo'], ['fProc', 'proc'], ['fEstado', 'estado'], ['fOrden', 'orden']].forEach(([id, k]) => $('#' + id).addEventListener('change', e => { F[k] = e.target.value; renderList(true); }));
+$('#btnLimpiar').onclick = () => { Object.assign(F, { q: '', desde: '', hasta: '', tipo: '', proc: '', estado: '', orden: 'fecha-desc' }); ['q', 'fDesde', 'fHasta', 'fTipo', 'fProc', 'fEstado'].forEach(i => $('#' + i).value = ''); $('#fOrden').value = 'fecha-desc'; renderList(true); };
 $('#filterToggle').onclick = e => { const o = $('#filters').classList.toggle('open'); e.currentTarget.setAttribute('aria-expanded', o); };
 $('#btnMas').onclick = () => { shown += 15; renderList(); };
 $('#tbody').addEventListener('click', e => {
-  const b = e.target.closest('[data-act]'); if (!b) return;
+  const b = e.target.closest('[data-act]'); if (!b || role() !== 'admin') return;
   const r = data.find(x => x.id === b.dataset.id); if (!r) return;
-  ({ ver: () => viewRecord(r), edit: () => editRecord(r), del: () => delRecord(r) })[b.dataset.act]();
+  ({ ver: () => viewRecord(r, true), edit: () => editRecord(r), del: () => delRecord(r) })[b.dataset.act]();
 });
 
-function viewRecord(r) {
-  const g = r.tipo === 'grupal';
-  const item = (k, v, full) => `<div class="${full ? 'full' : ''}"><small>${k}</small><b>${esc(v)}</b></div>`;
-  openModal(`<div class="m-head"><div><small>${g ? 'Visita grupal' : 'Visita individual'}</small><h2 id="modalTitle">${esc(g ? r.institucion : r.nombre)}</h2></div><button class="m-x" data-close aria-label="Cerrar">×</button></div>
-  <div class="m-body"><div class="dl">
-    ${g ? item('Institución u organización', r.institucion, true) + item('Docente o responsable', r.responsable) + item('Cantidad de visitantes', r.cantidad) + item('Nivel educativo', r.nivel)
-      : item('Nombres y apellidos', r.nombre, true) + item('Edad', r.edad + ' años') + item('Ocupación', r.ocupacion)}
-    ${item('Lugar de procedencia', r.procedencia)}${item('Motivo de visita', r.motivo)}${item('Fecha de visita', fmtDate(r.fecha))}
-  </div></div>
-  <div class="m-foot"><button class="btn btn-outline" data-close>Cerrar</button><button class="btn btn-primary" id="mEdit">Editar información</button></div>`);
-  $('#mEdit').onclick = () => editRecord(r);
+function viewRecord(r, canEdit) {
+  const ing = r.ingreso ? `Ingresó el ${stamp(r.ingreso.at)} · turno ${r.ingreso.turno} · verificado por ${r.ingreso.por}` : 'Aún no ha ingresado';
+  openModal(`${mHead(r.tipo === 'grupal' ? 'Visita grupal' : 'Visita individual', esc(nameOf(r)))}
+  <div class="m-body">${detailGrid(r)}<div class="dl" style="margin-top:.8rem">${dlItem('Código de visita', r.codigo || '—')}${dlItem('Estado de ingreso', ing)}</div></div>
+  <div class="m-foot"><button class="btn btn-outline" data-close>Cerrar</button>${canEdit ? '<button class="btn btn-primary" id="mEdit">Editar información</button>' : ''}</div>`);
+  if (canEdit) $('#mEdit').onclick = () => editRecord(r);
 }
-
 function editRecord(r) {
-  openModal(`<div class="m-head"><div><small>Edición de información</small><h2 id="modalTitle">Corregir registro</h2></div><button class="m-x" data-close aria-label="Cerrar">×</button></div>
-  <div class="m-body"><form class="form" id="formEdit" novalidate autocomplete="off">${formHTML(r.tipo, r, 'e_')}</form></div>
+  openModal(`${mHead('Edición de información', 'Corregir registro')}
+  <div class="m-body"><p class="muted" style="margin-bottom:1rem">Código: <span class="code">${esc(r.codigo)}</span></p><form class="form" id="formEdit" novalidate autocomplete="off">${formHTML(r.tipo, r, 'e_')}</form></div>
   <div class="m-foot"><button class="btn btn-outline" data-close>Cancelar</button><button class="btn btn-primary" id="mSave">Guardar cambios</button></div>`);
   const form = $('#formEdit');
   const submit = () => {
     if (!validate(form, r.tipo)) { toast('Revisa los campos marcados', 'bad'); return; }
-    Object.assign(r, readForm(form, r.tipo)); save(); closeModal(); renderList(); toast('Registro actualizado');
+    Object.assign(r, readForm(form, r.tipo)); save(); log('Edición de registro', `${r.codigo} · ${nameOf(r)}`); closeModal(); renderList(); toast('Registro actualizado');
   };
   form.addEventListener('submit', e => { e.preventDefault(); submit(); });
   form.addEventListener('input', e => e.target.closest('.field')?.classList.remove('err'));
   $('#mSave').onclick = submit;
 }
-
 function delRecord(r) {
   openModal(`<div class="m-body"><div class="confirm"><div class="warn">${ICON.warn}</div><h2>¿Eliminar este registro?</h2>
-  <p class="muted" style="margin-top:.4rem">${esc(r.tipo === 'grupal' ? r.institucion : r.nombre)} · ${fmtDate(r.fecha)}<br>Esta acción no se puede deshacer.</p></div></div>
+  <p class="muted" style="margin-top:.4rem">${esc(nameOf(r))} · ${fmtDate(r.fecha)}<br>Esta acción no se puede deshacer.</p></div></div>
   <div class="m-foot" style="justify-content:center"><button class="btn btn-outline" data-close>Cancelar</button><button class="btn btn-danger" id="mDel">Sí, eliminar</button></div>`);
-  $('#mDel').onclick = () => { data = data.filter(x => x.id !== r.id); save(); closeModal(); renderList(); toast('Registro eliminado'); };
+  $('#mDel').onclick = () => { data = data.filter(x => x.id !== r.id); save(); log('Registro eliminado', `${r.codigo} · ${nameOf(r)}`); closeModal(); renderList(); toast('Registro eliminado'); };
 }
 
-/* ---------- Reportes ---------- */
+/* =====================================================================
+   Reportes (administración)
+   ===================================================================== */
 const R = { desde: '', hasta: '', gran: 'mes' };
 const repRows = () => data.filter(r => (!R.desde || r.fecha >= R.desde) && (!R.hasta || r.fecha <= R.hasta));
-
 function groupBy(rows, keyFn) {
-  const m = new Map();
-  rows.forEach(r => { const k = keyFn(r); if (k == null) return; m.set(k, (m.get(k) || 0) + personas(r)); });
+  const m = new Map(); rows.forEach(r => { const k = keyFn(r); if (k == null) return; m.set(k, (m.get(k) || 0) + personas(r)); });
   return [...m].map(([label, value]) => ({ label, value })).sort((a, b) => b.value - a.value);
 }
 const EDADES = [['0–12 · Niñez', 0, 12], ['13–17 · Adolescencia', 13, 17], ['18–29 · Jóvenes', 18, 29], ['30–44 · Adultos', 30, 44], ['45–59 · Adultos mayores', 45, 59], ['60+ · Tercera edad', 60, 200]];
@@ -318,16 +589,14 @@ function timeBuckets(rows, g) {
   const m = new Map(); rows.forEach(r => { const k = keyOf(r.fecha); m.set(k, (m.get(k) || 0) + personas(r)); });
   return [...m].sort((a, b) => a[0].localeCompare(b[0])).map(([k, v]) => ({ key: k, label: labOf(k), value: v }));
 }
-
 function computeStats(rows) {
-  const ind = rows.filter(r => r.tipo === 'individual'), gru = rows.filter(r => r.tipo === 'grupal');
-  const pInd = ind.length, pGru = sum(gru.map(personas));
-  return { rows, ind, gru, pInd, pGru, total: pInd + pGru,
+  const ind = rows.filter(r => r.tipo === 'individual'), gru = rows.filter(r => r.tipo === 'grupal'), pInd = ind.length, pGru = sum(gru.map(personas));
+  return { rows, ind, gru, pInd, pGru, total: pInd + pGru, ingresaron: rows.filter(r => r.ingreso).length,
     proc: groupBy(rows, r => r.procedencia), motivo: groupBy(rows, r => r.motivo), edad: edadData(rows),
     inst: (() => { const m = new Map(); gru.forEach(r => { const o = m.get(r.institucion) || { label: r.institucion, visitas: 0, value: 0 }; o.visitas++; o.value += personas(r); m.set(r.institucion, o); }); return [...m.values()].sort((a, b) => b.value - a.value); })() };
 }
-
 function renderReports() {
+  if (role() !== 'admin') return;
   $('#rDesde').value = R.desde; $('#rHasta').value = R.hasta;
   const s = computeStats(repRows());
   $('#kpis').innerHTML = [
@@ -335,23 +604,18 @@ function renderReports() {
     ['Visitas registradas', s.rows.length, `${s.ind.length} individuales · ${s.gru.length} grupales`],
     ['Visitantes individuales', s.pInd, s.total ? Math.round(s.pInd / s.total * 100) + '% del total' : '—'],
     ['En grupos', s.pGru, s.total ? Math.round(s.pGru / s.total * 100) + '% del total' : '—']
-  ].map(([t, v, sub]) => `<div class="kpi"><small>${t}</small><b data-count="0">0</b><span>${sub}</span></div>`).join('');
+  ].map(([t, , sub]) => `<div class="kpi"><small>${t}</small><b data-count="0">0</b><span>${sub}</span></div>`).join('');
   $$('#kpis b').forEach((b, i) => countUp(b, [s.total, s.rows.length, s.pInd, s.pGru][i]));
-
-  // Donut
   const parts = [{ label: 'Individuales', value: s.pInd, color: '#b5472f' }, { label: 'En grupos', value: s.pGru, color: '#1f6f6b' }];
   const C = 2 * Math.PI * 78; let off = 0;
-  $('#chTipo').innerHTML = s.total ? `<div class="donut"><svg viewBox="0 0 200 200"><circle cx="100" cy="100" r="78" stroke="#f3e8cd"/>${parts.map((p, i) => { const len = p.value / s.total * C; const el = `<circle cx="100" cy="100" r="78" stroke="${p.color}" stroke-dasharray="0 ${C}" data-len="${len}" stroke-dashoffset="${-off}"/>`; off += len; return el; }).join('')}</svg><div class="c"><b>${fmtN(s.total)}</b><span>personas</span></div></div>
+  $('#chTipo').innerHTML = s.total ? `<div class="donut"><svg viewBox="0 0 200 200"><circle cx="100" cy="100" r="78" stroke="#f3e8cd"/>${parts.map(p => { const len = p.value / s.total * C; const el = `<circle cx="100" cy="100" r="78" stroke="${p.color}" stroke-dasharray="0 ${C}" data-len="${len}" stroke-dashoffset="${-off}"/>`; off += len; return el; }).join('')}</svg><div class="c"><b>${fmtN(s.total)}</b><span>personas</span></div></div>
     <div class="legend">${parts.map(p => `<div><i style="background:${p.color}"></i>${p.label}<b>${fmtN(p.value)}</b><em>${Math.round(p.value / s.total * 100)}%</em></div>`).join('')}</div>` : '<div class="nodata">Sin datos en este periodo</div>';
   requestAnimationFrame(() => requestAnimationFrame(() => $$('#chTipo circle[data-len]').forEach(c => c.setAttribute('stroke-dasharray', `${Math.max(0, c.dataset.len - 3)} ${C}`))));
-
-  hbars('#chProc', s.proc.slice(0, 8), '');
-  hbars('#chMotivo', s.motivo.slice(0, 8), 'teal');
+  hbars('#chProc', s.proc.slice(0, 8), ''); hbars('#chMotivo', s.motivo.slice(0, 8), 'teal');
   columns('#chEdad', s.edad, s.ind.length ? '' : 'Sin visitantes individuales en este periodo');
   $('#chInst').innerHTML = s.inst.length ? s.inst.slice(0, 6).map(i => `<div class="rank"><div class="n"><b title="${esc(i.label)}">${esc(i.label)}</b><small>${i.visitas} ${i.visitas === 1 ? 'visita' : 'visitas'}</small></div><div class="v">${fmtN(i.value)}<small>personas</small></div></div>`).join('') : '<div class="nodata">Sin visitas grupales en este periodo</div>';
   renderTime(s.rows);
 }
-
 function hbars(sel, items, cls) {
   const el = $(sel); el.className = 'hbars ' + cls;
   if (!items.length) { el.innerHTML = '<div class="nodata">Sin datos en este periodo</div>'; return; }
@@ -360,17 +624,16 @@ function hbars(sel, items, cls) {
   requestAnimationFrame(() => requestAnimationFrame(() => $$('.fill', el).forEach(f => f.style.width = f.dataset.w + '%')));
 }
 function columns(sel, items, emptyMsg) {
-  const el = $(sel);
-  const max = Math.max(...items.map(i => i.value), 0);
+  const el = $(sel), max = Math.max(...items.map(i => i.value), 0);
   if (!max) { el.innerHTML = `<div class="nodata" style="width:100%;align-self:center">${emptyMsg || 'Sin datos en este periodo'}</div>`; return; }
   el.innerHTML = items.map(i => `<div class="col"><div class="bar" data-h="${i.value / max * 100}" title="${esc(i.label)}: ${i.value}"><em>${fmtN(i.value)}</em></div><div class="lab">${esc(i.label).replace(' · ', '<br>')}</div></div>`).join('');
   requestAnimationFrame(() => requestAnimationFrame(() => $$('.bar', el).forEach(b => b.style.height = `calc((100% - 2.6rem) * ${b.dataset.h / 100})`)));
 }
 function renderTime(rows) {
   $$('#gran button').forEach(b => b.classList.toggle('on', b.dataset.g === R.gran));
-  const all = timeBuckets(rows, R.gran), lim = { dia: 14, semana: 12, mes: 12, anio: 10 }[R.gran], b = all.slice(-lim);
+  const all = timeBuckets(rows, R.gran), lim = { dia: 14, semana: 12, mes: 12, anio: 10 }[R.gran];
   $('#timeSub').textContent = all.length > lim ? `Últimos ${lim} periodos` : 'Personas por ' + { dia: 'día', semana: 'semana', mes: 'mes', anio: 'año' }[R.gran];
-  columns('#chFecha', b, '');
+  columns('#chFecha', all.slice(-lim), '');
 }
 $('#gran').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; R.gran = b.dataset.g; renderTime(repRows()); });
 $('#rDesde').onchange = e => { R.desde = e.target.value; markPreset(); renderReports(); };
@@ -382,10 +645,11 @@ $('.presets').addEventListener('click', e => {
   markPreset(p); renderReports();
 });
 
-/* ---------- Exportación a Excel ---------- */
-const HEAD = ['Fecha', 'Tipo de visita', 'Nombres y apellidos', 'Edad', 'Ocupación', 'Institución u organización', 'Docente o responsable', 'Nivel educativo', 'Cantidad de visitantes', 'Lugar de procedencia', 'Motivo de visita'];
-const toRow = r => [fmtDate(r.fecha), r.tipo === 'grupal' ? 'Grupal' : 'Individual', r.nombre || '', r.edad ?? '', r.ocupacion || '', r.institucion || '', r.responsable || '', r.nivel || '', personas(r), r.procedencia, r.motivo];
-
+/* =====================================================================
+   Exportación a Excel (administración)
+   ===================================================================== */
+const HEAD = ['Código', 'Fecha', 'Tipo de visita', 'Nombres y apellidos', 'Edad', 'Ocupación', 'Institución u organización', 'Docente o responsable', 'Nivel educativo', 'Cantidad de visitantes', 'Lugar de procedencia', 'Motivo de visita', 'Estado de ingreso', 'Fecha y hora de ingreso', 'Turno', 'Verificado por'];
+const toRow = r => [r.codigo || '', fmtDate(r.fecha), r.tipo === 'grupal' ? 'Grupal' : 'Individual', r.nombre || '', r.edad ?? '', r.ocupacion || '', r.institucion || '', r.responsable || '', r.nivel || '', personas(r), r.procedencia, r.motivo, r.ingreso ? 'Ingresó' : 'Pendiente', r.ingreso ? stamp(r.ingreso.at) : '', r.ingreso?.turno || '', r.ingreso?.por || ''];
 function download(sheets, name) {
   if (window.XLSX) {
     const wb = XLSX.utils.book_new();
@@ -395,23 +659,24 @@ function download(sheets, name) {
       XLSX.utils.book_append_sheet(wb, ws, sh.name.slice(0, 31));
     });
     XLSX.writeFile(wb, name + '.xlsx');
-  } else { // respaldo sin conexión: HTML que Excel abre como hoja de cálculo
+  } else {
     const html = `<html xmlns:x="urn:schemas-microsoft-com:office:excel"><head><meta charset="utf-8"></head><body>${sheets.map(sh => `<h3>${esc(sh.name)}</h3><table border="1"><tr>${sh.head.map(h => `<th>${esc(h)}</th>`).join('')}</tr>${sh.rows.map(r => `<tr>${r.map(c => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</table><br>`).join('')}</body></html>`;
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿', html], { type: 'application/vnd.ms-excel' })); a.download = name + '.xls'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   }
   toast('Archivo de Excel generado');
 }
 $('#btnExportLista').onclick = () => {
-  const rows = filtered(); if (!rows.length) return toast('No hay registros para exportar', 'bad');
-  download([{ name: 'Registros', head: HEAD, rows: rows.map(toRow) }], `visitantes_${today()}`);
+  if (role() !== 'admin') return; const rows = filtered(); if (!rows.length) return toast('No hay registros para exportar', 'bad');
+  log('Exportación a Excel', `Lista · ${rows.length} registros`); download([{ name: 'Registros', head: HEAD, rows: rows.map(toRow) }], `visitantes_${today()}`);
 };
 $('#btnExportRep').onclick = () => {
-  const s = computeStats(repRows()); if (!s.rows.length) return toast('No hay datos para exportar', 'bad');
+  if (role() !== 'admin') return; const s = computeStats(repRows()); if (!s.rows.length) return toast('No hay datos para exportar', 'bad');
   const pct = v => s.total ? Math.round(v / s.total * 1000) / 10 + '%' : '0%';
   const lbl = `${R.desde ? fmtDate(R.desde) : 'Inicio'} – ${R.hasta ? fmtDate(R.hasta) : 'Hoy'}`;
+  log('Exportación a Excel', `Reportes · ${s.rows.length} registros`);
   download([
-    { name: 'Resumen', head: ['Indicador', 'Valor'], rows: [['Periodo', lbl], ['Total de visitantes', s.total], ['Visitas registradas', s.rows.length], ['Visitantes individuales', s.pInd], ['Personas en visitas grupales', s.pGru], ['Visitas grupales', s.gru.length]] },
-    { name: 'Registros', head: HEAD, rows: s.rows.sort((a, b) => b.fecha.localeCompare(a.fecha)).map(toRow) },
+    { name: 'Resumen', head: ['Indicador', 'Valor'], rows: [['Periodo', lbl], ['Total de visitantes', s.total], ['Visitas registradas', s.rows.length], ['Visitantes individuales', s.pInd], ['Personas en visitas grupales', s.pGru], ['Visitas grupales', s.gru.length], ['Ingresos confirmados por seguridad', s.ingresaron]] },
+    { name: 'Registros', head: HEAD, rows: [...s.rows].sort((a, b) => b.fecha.localeCompare(a.fecha)).map(toRow) },
     { name: 'Procedencia', head: ['Lugar de procedencia', 'Visitantes', '%'], rows: s.proc.map(p => [p.label, p.value, pct(p.value)]) },
     { name: 'Motivos', head: ['Motivo de visita', 'Visitantes', '%'], rows: s.motivo.map(p => [p.label, p.value, pct(p.value)]) },
     { name: 'Edades', head: ['Rango de edad', 'Visitantes individuales'], rows: s.edad.map(e => [e.label, e.value]) },
@@ -423,18 +688,92 @@ $('#btnExportRep').onclick = () => {
   ], `reporte_visitantes_${today()}`);
 };
 
-/* ---------- Datos de ejemplo / borrar ---------- */
-$('#btnDemo').onclick = () => {
-  data = data.concat(demoData()); save(); localStorage.setItem(SEEDED, '1'); route(); toast(`Se cargaron 116 registros de ejemplo`);
+/* =====================================================================
+   Administración: usuarios, bitácora, respaldo
+   ===================================================================== */
+function renderAdmin() {
+  if (role() !== 'admin') return;
+  $('#userList').innerHTML = users.map(u => `<div class="urow ${u.activo ? '' : 'off'}">
+    <span class="avatar">${esc(u.nombre.charAt(0).toUpperCase())}</span>
+    <div class="uinfo"><b>${esc(u.nombre)}</b><small>@${esc(u.usuario)} · ${u.rol === 'admin' ? 'Administración' : 'Seguridad · turno ' + esc(u.turno.toLowerCase())}${u.cambiar ? ' · <em>clave inicial pendiente de cambio</em>' : ''}${u.activo ? '' : ' · <em>desactivado</em>'}</small></div>
+    <div class="uact">${u.rol === 'guardia' ? `<button class="btn btn-outline sm" data-u="edit" data-n="${esc(u.usuario)}">Editar</button>` : ''}${u.usuario !== S.usuario ? `<button class="btn btn-outline sm" data-u="reset" data-n="${esc(u.usuario)}">${small(ICON.key, 14)} Restablecer clave</button>` : ''}</div></div>`).join('');
+  const l = read(LOG_KEY, []).slice(-80).reverse();
+  $('#tbodyLog').innerHTML = l.map(x => `<tr><td data-label="Fecha y hora">${stamp(x.t)}</td><td data-label="Usuario">${esc(x.u)}</td><td data-label="Acción"><b>${esc(x.a)}</b></td><td data-label="Detalle">${esc(x.d)}</td></tr>`).join('') || '<tr><td colspan="4" class="nodata">Sin movimientos todavía</td></tr>';
+}
+$('#userList').addEventListener('click', e => {
+  const b = e.target.closest('[data-u]'); if (!b) return; const u = users.find(x => x.usuario === b.dataset.n); if (!u) return;
+  if (b.dataset.u === 'edit') editUser(u); else resetUser(u);
+});
+function tempPw() { return Seg.randomString(8, 'ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789') + '#7'; }
+function showTemp(u, pw, intro) {
+  openModal(`${mHead('Contraseña temporal', esc(u.nombre))}<div class="m-body"><p class="muted">${intro}</p><div class="ticket mini"><small>Usuario</small><b style="font-size:1.4rem">${esc(u.usuario)}</b><small>Contraseña temporal</small><b>${esc(pw)}</b></div><p class="muted" style="margin-top:.8rem">Anótala y entrégala en persona. No se volverá a mostrar. Se le pedirá cambiarla al ingresar.</p></div><div class="m-foot"><button class="btn btn-primary" data-close>Listo</button></div>`);
+}
+function resetUser(u) {
+  openModal(`<div class="m-body"><div class="confirm"><div class="warn">${ICON.key}</div><h2>¿Restablecer contraseña?</h2><p class="muted" style="margin-top:.4rem">Se generará una contraseña temporal para <b>${esc(u.nombre)}</b>.</p></div></div><div class="m-foot" style="justify-content:center"><button class="btn btn-outline" data-close>Cancelar</button><button class="btn btn-primary" id="mOk">Restablecer</button></div>`);
+  $('#mOk').onclick = () => { const pw = tempPw(); setPw(u, pw, true); log('Contraseña restablecida', u.usuario); showTemp(u, pw, 'La contraseña anterior ya no funciona.'); renderAdmin(); };
+}
+function editUser(u) {
+  openModal(`${mHead('Editar personal', esc(u.usuario))}<div class="m-body"><form class="form one" id="formU" novalidate autocomplete="off">
+    ${field('u_nombre', 'Nombre completo', `<input id="u_nombre" name="nombre" maxlength="60" value="${esc(u.nombre)}">`, true)}
+    ${field('u_turno', 'Turno', `<select id="u_turno" name="turno">${opt(['Mañana', 'Tarde'], u.turno)}</select>`, true)}
+    <label class="check-l full"><input type="checkbox" name="activo" ${u.activo ? 'checked' : ''}><span>Cuenta activa (puede iniciar sesión)</span></label></form></div>
+  <div class="m-foot"><button class="btn btn-outline" data-close>Cancelar</button><button class="btn btn-primary" id="mOk">Guardar</button></div>`);
+  $('#mOk').onclick = () => { const f = $('#formU'); const n = f.elements.nombre.value.trim(); if (n.length < 3) { const fl = f.elements.nombre.closest('.field'); fl.classList.add('err'); fl.querySelector('.msg').textContent = 'Escribe el nombre'; return; }
+    u.nombre = n; u.turno = f.elements.turno.value; u.activo = f.elements.activo.checked; saveUsers(); log('Usuario editado', u.usuario); closeModal(); renderAdmin(); toast('Usuario actualizado'); };
+}
+$('#btnNewUser').onclick = () => {
+  openModal(`${mHead('Nuevo personal', 'Agregar guardia')}<div class="m-body"><form class="form one" id="formU" novalidate autocomplete="off">
+    ${field('n_usuario', 'Usuario', `<input id="n_usuario" name="usuario" maxlength="24" placeholder="Ej. guardia.noche" autocapitalize="none">`, true)}
+    ${field('n_nombre', 'Nombre completo', `<input id="n_nombre" name="nombre" maxlength="60">`, true)}
+    ${field('n_turno', 'Turno', `<select id="n_turno" name="turno">${opt(['Mañana', 'Tarde'], 'Mañana')}</select>`, true)}</form></div>
+  <div class="m-foot"><button class="btn btn-outline" data-close>Cancelar</button><button class="btn btn-primary" id="mOk">Crear usuario</button></div>`);
+  $('#mOk').onclick = () => {
+    const f = $('#formU'); $$('.field', f).forEach(x => x.classList.remove('err'));
+    const bad = (n, m) => { const fl = f.elements[n].closest('.field'); fl.classList.add('err'); fl.querySelector('.msg').textContent = m; };
+    const us = f.elements.usuario.value.trim().toLowerCase(), nm = f.elements.nombre.value.trim(); let ok = true;
+    if (!/^[a-z0-9._]{3,24}$/.test(us)) { bad('usuario', 'Usa 3 a 24 letras minúsculas, números, punto o guion bajo'); ok = false; } else if (users.some(x => x.usuario === us)) { bad('usuario', 'Ese usuario ya existe'); ok = false; }
+    if (nm.length < 3) { bad('nombre', 'Escribe el nombre'); ok = false; }
+    if (!ok) return;
+    const u = { usuario: us, nombre: nm, rol: 'guardia', turno: f.elements.turno.value, salt: '', hash: '', cambiar: true, activo: true }, pw = tempPw();
+    setPw(u, pw, true); users.push(u); saveUsers(); log('Usuario creado', us); renderAdmin(); showTemp(u, pw, 'Usuario creado correctamente.');
+  };
 };
-$('#btnBorrar').onclick = () => {
-  openModal(`<div class="m-body"><div class="confirm"><div class="warn">${ICON.warn}</div><h2>¿Borrar todos los registros?</h2><p class="muted" style="margin-top:.4rem">Se eliminarán los ${data.length} registros guardados en este navegador.<br>Esta acción no se puede deshacer.</p></div></div>
-  <div class="m-foot" style="justify-content:center"><button class="btn btn-outline" data-close>Cancelar</button><button class="btn btn-danger" id="mAll">Sí, borrar todo</button></div>`);
-  $('#mAll').onclick = () => { data = []; save(); closeModal(); route(); toast('Todos los registros fueron borrados'); };
+$('#btnMyPw').onclick = () => {
+  const u = users.find(x => x.usuario === S.usuario);
+  openModal(`${mHead('Seguridad de la cuenta', 'Cambiar mi contraseña')}<div class="m-body">${pwForm('formMy', true)}</div><div class="m-foot"><button class="btn btn-outline" data-close>Cancelar</button><button class="btn btn-primary" id="mOk">Guardar</button></div>`);
+  const go = () => { const p = readPw($('#formMy'), u); if (!p) return; setPw(u, p, false); log('Cambio de contraseña', 'propia'); closeModal(); toast('Contraseña actualizada'); };
+  $('#mOk').onclick = go; $('#formMy').addEventListener('submit', e => { e.preventDefault(); go(); });
 };
 
-/* ---------- Inicio ---------- */
+$('#btnBackup').onclick = () => {
+  const blob = new Blob([JSON.stringify({ app: 'cir-visitantes', version: 2, exportado: new Date().toISOString(), visitantes: data }, null, 1)], { type: 'application/json' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `respaldo_visitantes_${today()}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  log('Copia de seguridad', `${data.length} registros`); toast('Copia de seguridad descargada');
+};
+$('#fileRestore').addEventListener('change', async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  try {
+    const j = JSON.parse(await f.text()), arr = j.visitantes;
+    if (!Array.isArray(arr) || arr.some(r => !r.id || !['individual', 'grupal'].includes(r.tipo) || !/^\d{4}-\d{2}-\d{2}$/.test(r.fecha || ''))) throw 0;
+    openModal(`<div class="m-body"><div class="confirm"><div class="warn">${ICON.warn}</div><h2>¿Restaurar copia?</h2><p class="muted" style="margin-top:.4rem">Se reemplazarán los <b>${data.length}</b> registros actuales por los <b>${arr.length}</b> de la copia.</p></div></div><div class="m-foot" style="justify-content:center"><button class="btn btn-outline" data-close>Cancelar</button><button class="btn btn-primary" id="mOk">Restaurar</button></div>`);
+    $('#mOk').onclick = () => { data = arr; save(); log('Copia restaurada', `${arr.length} registros`); closeModal(); renderAdmin(); toast('Copia restaurada'); };
+  } catch { toast('El archivo no es una copia válida', 'bad'); }
+});
+$('#btnQuitarDemo').onclick = () => {
+  const n = data.filter(r => r.demo).length; if (!n) return toast('No hay datos de ejemplo');
+  openModal(`<div class="m-body"><div class="confirm"><div class="warn">${ICON.warn}</div><h2>¿Eliminar datos de ejemplo?</h2><p class="muted" style="margin-top:.4rem">Se quitarán <b>${n}</b> registros de demostración. Los registros reales se conservan.</p></div></div><div class="m-foot" style="justify-content:center"><button class="btn btn-outline" data-close>Cancelar</button><button class="btn btn-danger" id="mOk">Eliminar ejemplos</button></div>`);
+  $('#mOk').onclick = () => { data = data.filter(r => !r.demo); save(); log('Datos de ejemplo eliminados', `${n} registros`); closeModal(); toast('Datos de ejemplo eliminados'); };
+};
+$('#btnBorrar').onclick = () => {
+  openModal(`<div class="m-body"><div class="confirm"><div class="warn">${ICON.warn}</div><h2>¿Borrar todos los registros?</h2><p class="muted" style="margin-top:.4rem">Se eliminarán los ${data.length} registros. Descarga antes una copia de seguridad.<br>Escribe <b>BORRAR</b> para confirmar.</p><input id="mType" style="margin-top:.8rem;text-align:center" autocomplete="off"></div></div><div class="m-foot" style="justify-content:center"><button class="btn btn-outline" data-close>Cancelar</button><button class="btn btn-danger" id="mOk">Borrar todo</button></div>`);
+  $('#mOk').onclick = () => { if ($('#mType').value.trim().toUpperCase() !== 'BORRAR') { $('#mType').focus(); return toast('Escribe BORRAR para confirmar', 'bad'); } const n = data.length; data = []; save(); log('Todos los registros borrados', `${n} registros`); closeModal(); toast('Todos los registros fueron borrados'); };
+};
+
+/* =====================================================================
+   Arranque
+   ===================================================================== */
+ensureUsers();
 if (!localStorage.getItem(SEEDED) && !data.length) { data = demoData(); save(); localStorage.setItem(SEEDED, '1'); }
-buildForms();
-route();
+S = loadSession();
+applyRole(); buildForms(); route();
 })();
