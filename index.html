@@ -203,6 +203,10 @@
     <div class="ctl-grid">
       <div class="card verify">
         <h2>Verificar código</h2>
+        <button class="btn btn-gold btn-block scan-btn" id="btnScan" type="button">
+          <svg viewBox="0 0 24 24"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M4 12h16"/></svg>Escanear código QR
+        </button>
+        <p class="or">o escribe el código manualmente</p>
         <form id="formVerify" autocomplete="off">
           <input id="codeIn" placeholder="CIR-XXXXX" maxlength="12" autocapitalize="characters" spellcheck="false" aria-label="Código de visita">
           <button class="btn btn-primary">Verificar</button>
@@ -409,6 +413,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" defer></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js" defer></script>
+<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js" defer></script>
 <script src="seguridad.js" defer></script>
 <script src="app.js" defer></script>
 </body>

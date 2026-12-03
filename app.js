@@ -465,6 +465,42 @@ function detailGrid(r) {
     : dlItem('Nombres y apellidos', r.nombre, true) + dlItem('Edad', r.edad + ' años') + dlItem('Ocupación', r.ocupacion)}
     ${dlItem('Lugar de procedencia', r.procedencia)}${dlItem('Motivo de visita', r.motivo)}${dlItem('Fecha de visita', fmtDate(r.fecha))}</div>`;
 }
+/* ---- Lector de QR con la cámara ---- */
+let scanStream = null, scanOn = false;
+function stopScan() { scanOn = false; if (scanStream) { scanStream.getTracks().forEach(t => t.stop()); scanStream = null; } }
+modal.addEventListener('close', stopScan);
+async function startScan() {
+  openModal(`${mHead('Lector de QR', 'Apunta al código')}<div class="m-body"><div class="scanner"><video id="scanVideo" playsinline muted></video><div class="scan-frame"><i></i></div></div><p class="muted scan-msg" id="scanMsg">Iniciando cámara…</p></div><div class="m-foot"><button class="btn btn-outline" data-close>Escribir código manualmente</button></div>`);
+  const msg = t => { const m = $('#scanMsg'); if (m) m.textContent = t; };
+  if (!navigator.mediaDevices?.getUserMedia) return msg('Este navegador no permite usar la cámara aquí. Escribe el código manualmente.');
+  try {
+    scanStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 } }, audio: false });
+  } catch (err) { return msg(err.name === 'NotAllowedError' ? 'Permiso de cámara denegado. Actívalo en el navegador o escribe el código.' : 'No se pudo abrir la cámara. Escribe el código manualmente.'); }
+  const video = $('#scanVideo'); if (!video) return stopScan();
+  video.srcObject = scanStream; await video.play().catch(() => { }); scanOn = true; msg('Acerca el código QR a la cámara…');
+  const detector = 'BarcodeDetector' in window ? new BarcodeDetector({ formats: ['qr_code'] }) : null;
+  const cv = document.createElement('canvas'), cx = cv.getContext('2d', { willReadFrequently: true });
+  const found = text => {
+    const m = String(text).toUpperCase().match(/CIR-[A-Z0-9]{5}/); if (!m) return false;
+    stopScan(); navigator.vibrate?.(120); closeModal(); codeIn.value = m[0]; verify(m[0]); return true;
+  };
+  const tick = async () => {
+    if (!scanOn) return;
+    try {
+      if (video.readyState >= 2 && video.videoWidth) {
+        if (detector) { const r = await detector.detect(video); if (r[0] && found(r[0].rawValue)) return; }
+        else if (window.jsQR) {
+          const w = Math.min(640, video.videoWidth), h = Math.round(video.videoHeight * w / video.videoWidth); cv.width = w; cv.height = h; cx.drawImage(video, 0, 0, w, h);
+          const q = jsQR(cx.getImageData(0, 0, w, h).data, w, h, { inversionAttempts: 'dontInvert' }); if (q && found(q.data)) return;
+        }
+      }
+    } catch { }
+    setTimeout(() => requestAnimationFrame(tick), 120);
+  };
+  tick();
+}
+$('#btnScan').onclick = startScan;
+
 const fCode = $('#formVerify'), codeIn = $('#codeIn');
 codeIn.addEventListener('input', () => { codeIn.value = codeIn.value.toUpperCase().replace(/[^A-Z0-9-]/g, ''); });
 fCode.addEventListener('submit', e => { e.preventDefault(); verify(codeIn.value); });
