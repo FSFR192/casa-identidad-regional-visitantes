@@ -80,6 +80,12 @@ create policy bitacora_admin on public.bitacora for select to authenticated
 
 revoke all on public.perfiles, public.visitas, public.bitacora from anon;
 
+-- Permisos de tabla para usuarios con sesión (las políticas de arriba limitan QUÉ filas ven y modifican)
+grant usage on schema public to anon, authenticated;
+grant select, update on public.perfiles to authenticated;
+grant select, insert, update, delete on public.visitas to authenticated;
+grant select on public.bitacora to authenticated;
+
 -- ---------- 1) Registro público (cualquier visitante) ----------
 create or replace function public.registrar_visita(p jsonb) returns text
 language plpgsql security definer set search_path = public as $$
