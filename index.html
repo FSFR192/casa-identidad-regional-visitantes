@@ -370,17 +370,17 @@
   </div>
   <div class="wrap admin-grid">
     <article class="card pad">
-      <header class="card-head"><h2>Personal con acceso</h2><button class="btn btn-primary sm" id="btnNewUser">+ Nuevo guardia</button></header>
+      <header class="card-head"><h2>Personal con acceso</h2><button class="btn btn-primary sm local-only" id="btnNewUser">+ Nuevo guardia</button></header>
       <div class="ulist" id="userList"></div>
       <button class="btn btn-outline" id="btnMyPw">Cambiar mi contraseña</button>
     </article>
     <article class="card pad">
       <header class="card-head"><h2>Datos y respaldo</h2></header>
-      <p class="muted">Los registros se guardan en este navegador. Descarga una copia de seguridad con regularidad.</p>
+      <p class="muted" id="dataNote">Los registros se guardan en este navegador. Descarga una copia de seguridad con regularidad.</p>
       <div class="stack">
         <button class="btn btn-excel" id="btnBackup">Descargar copia de seguridad</button>
-        <label class="btn btn-outline filebtn">Restaurar copia<input type="file" id="fileRestore" accept="application/json,.json" hidden></label>
-        <button class="btn btn-outline" id="btnQuitarDemo">Eliminar datos de ejemplo</button>
+        <label class="btn btn-outline filebtn local-only">Restaurar copia<input type="file" id="fileRestore" accept="application/json,.json" hidden></label>
+        <button class="btn btn-outline local-only" id="btnQuitarDemo">Eliminar datos de ejemplo</button>
         <button class="btn btn-danger" id="btnBorrar">Borrar todos los registros</button>
       </div>
     </article>
@@ -414,6 +414,8 @@
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" defer></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js" defer></script>
 <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js" defer></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js" defer></script>
+<script src="config.js" defer></script>
 <script src="seguridad.js" defer></script>
 <script src="app.js" defer></script>
 </body>

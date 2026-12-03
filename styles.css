@@ -550,3 +550,5 @@ input[type=checkbox]{appearance:auto;-webkit-appearance:checkbox;width:22px;heig
 .scan-frame i{position:absolute;left:0;right:0;height:3px;background:var(--gold);box-shadow:0 0 14px var(--gold);animation:scanline 2s ease-in-out infinite alternate}
 @keyframes scanline{from{top:0}to{top:calc(100% - 3px)}}
 .scan-msg{text-align:center;margin-top:.8rem}
+
+.remote .hero-stats{display:none}

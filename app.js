@@ -3,6 +3,12 @@
 'use strict';
 const Seg = window.CIRSeg;
 
+/* Modo nube (Supabase) cuando hay configuración; si no, modo local de demostración */
+const CFG = window.CIR_CONFIG || {};
+const REMOTE = !!(CFG.url && CFG.key && window.supabase);
+const sb = REMOTE ? window.supabase.createClient(CFG.url, CFG.key, { auth: { storage: window.sessionStorage, persistSession: true, autoRefreshToken: true, detectSessionInUrl: false } }) : null;
+if (REMOTE) document.body.classList.add('remote');
+
 /* =====================================================================
    Constantes
    ===================================================================== */
@@ -71,18 +77,39 @@ const small = (svg, n = 14) => svg.replace('<svg', `<svg width="${n}" height="${
    Almacenamiento
    ===================================================================== */
 const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
-let data = read(KEY, []);
-let users = read(USERS_KEY, null);
+let data = REMOTE ? [] : read(KEY, []);
+let users = REMOTE ? [] : read(USERS_KEY, null);
 let S = null; // sesión activa
-const save = () => localStorage.setItem(KEY, JSON.stringify(data));
-const saveUsers = () => localStorage.setItem(USERS_KEY, JSON.stringify(users));
+const save = () => { if (!REMOTE) localStorage.setItem(KEY, JSON.stringify(data)); };
+const saveUsers = () => { if (!REMOTE) localStorage.setItem(USERS_KEY, JSON.stringify(users)); };
 function log(accion, detalle = '') {
+  if (REMOTE) { if (S) sb.rpc('registrar_bitacora', { p_accion: accion, p_detalle: String(detalle) }).then(() => { }, () => { }); return; }
   const l = read(LOG_KEY, []);
   l.push({ t: Date.now(), u: S?.usuario || 'público', a: accion, d: detalle });
   localStorage.setItem(LOG_KEY, JSON.stringify(l.slice(-400)));
 }
 function ensureUsers() { if (!users || !users.length) { users = DEFAULT_USERS.map(u => ({ ...u })); saveUsers(); } }
 function loadSession() { try { const s = JSON.parse(sessionStorage.getItem(SESS_KEY)); if (s && users.some(u => u.usuario === s.usuario && u.activo)) return s; } catch { } return null; }
+
+/* ---- Capa de nube ---- */
+const mapRow = r => ({ id: r.id || r.codigo, codigo: r.codigo, tipo: r.tipo, nombre: r.nombre, edad: r.edad, ocupacion: r.ocupacion, institucion: r.institucion, responsable: r.responsable, cantidad: r.cantidad, nivel: r.nivel, procedencia: r.procedencia, motivo: r.motivo, fecha: r.fecha, creado: r.creado_at ? Date.parse(r.creado_at) : 0, ingreso: r.ingreso_at ? { at: Date.parse(r.ingreso_at), turno: r.ingreso_turno, por: r.ingreso_por } : null });
+const netErr = e => { console.error(e); toast(/JWT|expired|not authenticated|no_autorizado/i.test(e?.message || '') ? 'Tu sesión venció. Inicia sesión de nuevo.' : 'No se pudo conectar con el servidor. Revisa tu internet.', 'bad'); };
+async function rpc(name, args) { const { data: d, error } = await sb.rpc(name, args); if (error) throw error; return d; }
+async function loadAll() {
+  if (!REMOTE) return;
+  let all = [], from = 0;
+  for (;;) {
+    const { data: rows, error } = await sb.from('visitas').select('*').order('fecha', { ascending: false }).range(from, from + 999);
+    if (error) throw error; all = all.concat(rows); if (rows.length < 1000) break; from += 1000;
+  }
+  data = all.map(mapRow);
+}
+let ctlData = { mios: [], pend: [] };
+async function refreshGuard() {
+  if (!REMOTE || !S || S.rol !== 'guardia') return;
+  try { const j = await rpc('lista_guardia'); ctlData = { mios: (j.mios || []).map(mapRow), pend: (j.pendientes || []).map(mapRow) }; renderControl(); } catch (e) { netErr(e); }
+}
+setInterval(() => { if (REMOTE && S?.rol === 'guardia' && !document.hidden && $('#view-control').classList.contains('active')) refreshGuard(); }, 12000);
 
 function newCode() {
   let c; do { c = 'CIR-' + Seg.randomString(5, CODE_ALPHA); } while (data.some(r => r.codigo === c));
@@ -195,8 +222,30 @@ function tryLogin(usuario, clave) {
   log('Inicio de sesión', u.rol === 'guardia' ? `Turno ${u.turno}` : 'Administración');
   return { user: u };
 }
+async function perfilDe(userId) {
+  const { data: pf } = await sb.from('perfiles').select('usuario,nombre,rol,turno,activo').eq('id', userId).maybeSingle();
+  return pf && pf.activo ? { usuario: pf.usuario, nombre: pf.nombre, rol: pf.rol, turno: pf.turno } : null;
+}
+async function tryLoginRemote(usuario, clave) {
+  const f = read(FAIL_KEY, { n: 0, until: 0 });
+  if (f.until > Date.now()) return { err: `Demasiados intentos fallidos. Espera ${Math.ceil((f.until - Date.now()) / 1000)} segundos.` };
+  const u = usuario.trim().toLowerCase(), email = u.includes('@') ? u : `${u}@${CFG.dominio || 'cir.pe'}`;
+  try {
+    const { data: d, error } = await sb.auth.signInWithPassword({ email, password: clave });
+    if (error || !d?.user) {
+      f.n++; if (f.n >= 5) { f.until = Date.now() + 60000; f.n = 0; } localStorage.setItem(FAIL_KEY, JSON.stringify(f));
+      return { err: /network|fetch/i.test(error?.message || '') ? 'Sin conexión con el servidor.' : 'Usuario o contraseña incorrectos.' };
+    }
+    const pf = await perfilDe(d.user.id);
+    if (!pf) { await sb.auth.signOut(); return { err: 'Esta cuenta no tiene permisos o está desactivada. Consulta con la administración.' }; }
+    localStorage.removeItem(FAIL_KEY); S = pf; sessionStorage.setItem(SESS_KEY, JSON.stringify(S)); lastAct = Date.now();
+    log('Inicio de sesión', pf.rol === 'guardia' ? `Turno ${pf.turno}` : 'Administración');
+    return { user: { cambiar: false } };
+  } catch (e) { return { err: 'Sin conexión con el servidor. Intenta de nuevo.' }; }
+}
 function logout(msg) {
   if (S) log('Cierre de sesión', msg ? 'por inactividad' : '');
+  if (REMOTE) { setTimeout(() => sb.auth.signOut().catch(() => { }), 400); data = []; ctlData = { mios: [], pend: [] }; users = []; }
   S = null; sessionStorage.removeItem(SESS_KEY); clearPII(); applyRole();
   if (location.hash === '#inicio' || !location.hash) route(); else location.hash = '#inicio';
   toast(msg || 'Sesión cerrada');
@@ -218,14 +267,16 @@ $('#btnLogout').onclick = () => logout();
 /* Login */
 const fLogin = $('#formLogin');
 $('#pwEye').onclick = () => { const i = $('#lp'); i.type = i.type === 'password' ? 'text' : 'password'; };
-fLogin.addEventListener('submit', e => {
+fLogin.addEventListener('submit', async e => {
   e.preventDefault();
   $$('.field', fLogin).forEach(f => f.classList.remove('err'));
   const u = $('#lu').value.trim(), p = $('#lp').value;
   const bad = (id, m) => { const f = $('#' + id).closest('.field'); f.classList.add('err'); f.querySelector('.msg').textContent = m; };
   if (!u) return bad('lu', 'Ingresa tu usuario');
   if (!p) return bad('lp', 'Ingresa tu contraseña');
-  const res = tryLogin(u, p);
+  const btn = fLogin.querySelector('button.btn'); btn.disabled = true; btn.textContent = 'Verificando…';
+  const res = REMOTE ? await tryLoginRemote(u, p) : tryLogin(u, p);
+  btn.disabled = false; btn.textContent = 'Ingresar';
   if (res.err) { bad('lp', res.err); return; }
   fLogin.reset(); applyRole();
   if (res.user.cambiar) { forcePw(res.user); return; }
@@ -243,7 +294,7 @@ function pwForm(id, withCurrent) {
 function readPw(form, u) {
   $$('.field', form).forEach(f => f.classList.remove('err'));
   const bad = (n, m) => { const f = form.elements[n].closest('.field'); f.classList.add('err'); f.querySelector('.msg').textContent = m; return null; };
-  if (form.elements.pc && Seg.hashPw(form.elements.pc.value, u.salt) !== u.hash) return bad('pc', 'La contraseña actual no es correcta');
+  if (form.elements.pc && u && Seg.hashPw(form.elements.pc.value, u.salt) !== u.hash) return bad('pc', 'La contraseña actual no es correcta');
   const p1 = form.elements.p1.value, p2 = form.elements.p2.value;
   if (!pwOk(p1)) return bad('p1', 'Mínimo 8 caracteres, con letras y números');
   if (p1 === 'Asesora#2026' || p1 === 'Manana#2026' || p1 === 'Tarde#2026') return bad('p1', 'Elige una contraseña distinta a la inicial');
@@ -278,10 +329,11 @@ function route() {
   document.title = `${$('#view-' + v).dataset.title} · Casa de la Identidad Regional`;
   window.scrollTo(0, 0);
   if (v === 'inicio') renderHero();
-  if (v === 'lista') renderList(true);
-  if (v === 'reportes') renderReports();
-  if (v === 'control') renderControl();
-  if (v === 'admin') renderAdmin();
+  const fresh = fn => REMOTE ? loadAll().then(() => { if (location.hash === '#' + v) fn(); }).catch(netErr) : fn();
+  if (v === 'lista') fresh(() => renderList(true));
+  if (v === 'reportes') fresh(() => renderReports());
+  if (v === 'control') { renderControl(); refreshGuard(); }
+  if (v === 'admin') fresh(() => renderAdmin());
   if (v === 'registro') { $('#successBox').classList.add('hidden'); showForm(currentTab); }
   if (v === 'login') setTimeout(() => $('#lu').focus({ preventScroll: true }), 50);
 }
@@ -389,11 +441,19 @@ $$('.seg[data-tab]').forEach(b => b.onclick = () => { $('#successBox').classList
 
 let lastCode = '';
 [[fInd, 'individual'], [fGru, 'grupal']].forEach(([form, tipo]) => {
-  form.addEventListener('submit', e => {
+  form.addEventListener('submit', async e => {
     e.preventDefault();
     if (!validate(form, tipo)) { toast('Revisa los campos marcados', 'bad'); return; }
-    const rec = { id: uid(), codigo: newCode(), creado: Date.now(), consent: { at: Date.now() }, ingreso: null, ...readForm(form, tipo) };
-    data.push(rec); save(); if (S) log('Registro nuevo', `${rec.codigo} · ${nameOf(rec)}`);
+    const btn = form.querySelector('.form-actions .btn-primary'); if (form.dataset.busy) return;
+    let rec = { creado: Date.now(), consent: { at: Date.now() }, ingreso: null, ...readForm(form, tipo) };
+    if (REMOTE) {
+      form.dataset.busy = '1'; btn.disabled = true; btn.textContent = 'Guardando…';
+      try { rec.codigo = await rpc('registrar_visita', { p: { ...readForm(form, tipo), consent: true } }); }
+      catch (err) { console.error(err); toast(/fecha_invalida|datos_incompletos|sin_consentimiento/.test(err?.message || '') ? 'Revisa los datos ingresados.' : 'No se pudo guardar. Revisa tu conexión e inténtalo de nuevo.', 'bad'); return; }
+      finally { delete form.dataset.busy; btn.disabled = false; btn.textContent = 'Guardar registro'; }
+    } else {
+      Object.assign(rec, { id: uid(), codigo: newCode() }); data.push(rec); save(); if (S) log('Registro nuevo', `${rec.codigo} · ${nameOf(rec)}`);
+    }
     buildForms(); fInd.classList.add('hidden'); fGru.classList.add('hidden');
     showSuccess(rec);
   });
@@ -426,6 +486,7 @@ const who = r => `<td class="main who"><b>${esc(nameOf(r))}</b><small>${r.tipo =
 const viewBtn = id => `<button class="ibtn" data-act="ver" data-id="${id}" aria-label="Ver registro" title="Ver">${ICON.eye}</button>`;
 
 function ctlSets() {
+  if (REMOTE) return { mios: ctlData.mios, pend: ctlData.pend };
   const hoy = today();
   return { mios: data.filter(r => r.ingreso && r.ingreso.turno === S.turno && isoOf(r.ingreso.at) === hoy).sort((a, b) => b.ingreso.at - a.ingreso.at),
            pend: data.filter(r => r.fecha === hoy && !r.ingreso).sort((a, b) => nameOf(a).localeCompare(nameOf(b), 'es')) };
@@ -455,7 +516,7 @@ $$('.seg[data-ctl]').forEach(b => b.onclick = () => { ctlTab = b.dataset.ctl; re
 $('#ctlSearch').addEventListener('input', e => { ctlQ = e.target.value; renderControl(); });
 $('#tbodyCtl').addEventListener('click', e => {
   const v = e.target.closest('[data-verify]'); if (v) { $('#codeIn').value = v.dataset.verify; verify(v.dataset.verify); window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
-  const a = e.target.closest('[data-act="ver"]'); if (a) { const r = data.find(x => x.id === a.dataset.id); if (r) viewRecord(r, false); }
+  const a = e.target.closest('[data-act="ver"]'); if (a) { const r = [...ctlData.mios, ...ctlData.pend, ...data].find(x => x.id === a.dataset.id); if (r) viewRecord(r, false); }
 });
 
 const dlItem = (k, v, full) => `<div class="${full ? 'full' : ''}"><small>${k}</small><b>${esc(v)}</b></div>`;
@@ -504,24 +565,37 @@ $('#btnScan').onclick = startScan;
 const fCode = $('#formVerify'), codeIn = $('#codeIn');
 codeIn.addEventListener('input', () => { codeIn.value = codeIn.value.toUpperCase().replace(/[^A-Z0-9-]/g, ''); });
 fCode.addEventListener('submit', e => { e.preventDefault(); verify(codeIn.value); });
-function verify(raw) {
+async function verify(raw) {
   let c = raw.trim().toUpperCase().replace(/\s+/g, ''); if (/^[A-Z0-9]{5}$/.test(c)) c = 'CIR-' + c;
   const box = $('#verifyResult');
   if (!c) { box.innerHTML = ''; return; }
-  const r = data.find(x => x.codigo === c);
+  let r, hoy = today();
+  if (REMOTE) {
+    box.innerHTML = '<p class="muted" style="margin-top:1rem">Verificando…</p>';
+    try { const j = await rpc('verificar_codigo', { p_codigo: c }); if (j.encontrado) { r = mapRow(j.registro); hoy = j.hoy; } } catch (e) { box.innerHTML = ''; return netErr(e); }
+  } else r = data.find(x => x.codigo === c);
   if (!r) { log('Código no encontrado', c); box.innerHTML = `<div class="vres bad"><div class="vicon">${ICON.x}</div><div><h3>Código no registrado</h3><p>El código <b>${esc(c)}</b> no existe. Revisa que esté bien escrito o búscalo por nombre en “Pendientes de hoy”.</p></div></div>`; return; }
   let state, body = '';
   if (r.ingreso) { state = 'warn'; body = `<p><b>Este código ya fue utilizado.</b> Ingresó a las ${hhmm(r.ingreso.at)} (turno ${esc(r.ingreso.turno)}) · verificado por ${esc(r.ingreso.por)}.</p>`; }
-  else if (r.fecha !== today()) { state = 'warn'; body = `<p><b>No corresponde a hoy.</b> Este registro es para el ${fmtDate(r.fecha)}. Pide al visitante que registre una nueva visita.</p>`; }
+  else if (r.fecha !== hoy) { state = 'warn'; body = `<p><b>No corresponde a hoy.</b> Este registro es para el ${fmtDate(r.fecha)}. Pide al visitante que registre una nueva visita.</p>`; }
   else { state = 'ok'; body = `<p><b>Registro válido para hoy.</b> Verifica los datos y confirma el ingreso.</p>`; }
   box.innerHTML = `<div class="vres ${state}"><div class="vicon">${state === 'ok' ? ICON.check : ICON.warn}</div><div class="vbody"><h3>${esc(nameOf(r))} <span class="code">${esc(r.codigo)}</span></h3>${body}${detailGrid(r)}
     ${state === 'ok' ? `<button class="btn btn-gold btn-block" id="btnConfirm">Confirmar ingreso · ${personas(r)} ${personas(r) === 1 ? 'persona' : 'personas'}</button>` : ''}</div></div>`;
-  if (state === 'ok') $('#btnConfirm').onclick = () => {
-    r.ingreso = { at: Date.now(), turno: S.turno, por: S.usuario }; save();
-    log('Ingreso confirmado', `${r.codigo} · ${nameOf(r)} · ${personas(r)} pers.`);
+  if (state === 'ok') $('#btnConfirm').onclick = async () => {
+    const btn = $('#btnConfirm'); btn.disabled = true;
+    if (REMOTE) {
+      try {
+        const j = await rpc('confirmar_ingreso', { p_codigo: r.codigo });
+        if (!j.ok) { toast(j.motivo === 'ya_ingreso' ? 'Este código ya fue utilizado' : j.motivo === 'otra_fecha' ? 'El registro no es de hoy' : 'No se pudo confirmar', 'bad'); verify(r.codigo); refreshGuard(); return; }
+      } catch (e) { btn.disabled = false; return netErr(e); }
+      r.ingreso = { at: Date.now(), turno: S.turno, por: S.usuario };
+    } else {
+      r.ingreso = { at: Date.now(), turno: S.turno, por: S.usuario }; save();
+      log('Ingreso confirmado', `${r.codigo} · ${nameOf(r)} · ${personas(r)} pers.`);
+    }
     codeIn.value = '';
     box.innerHTML = `<div class="vres ok"><div class="vicon">${ICON.check}</div><div><h3>Ingreso registrado</h3><p><b>${esc(nameOf(r))}</b> · ${hhmm(r.ingreso.at)} · turno ${esc(S.turno)}</p></div></div>`;
-    toast('Ingreso confirmado'); renderControl();
+    toast('Ingreso confirmado'); REMOTE ? refreshGuard() : renderControl();
   };
 }
 
@@ -595,7 +669,10 @@ function editRecord(r) {
   const form = $('#formEdit');
   const submit = () => {
     if (!validate(form, r.tipo)) { toast('Revisa los campos marcados', 'bad'); return; }
-    Object.assign(r, readForm(form, r.tipo)); save(); log('Edición de registro', `${r.codigo} · ${nameOf(r)}`); closeModal(); renderList(); toast('Registro actualizado');
+    const vals = readForm(form, r.tipo);
+    const done = () => { Object.assign(r, vals); save(); log('Edición de registro', `${r.codigo} · ${nameOf(r)}`); closeModal(); renderList(); toast('Registro actualizado'); };
+    if (!REMOTE) return done();
+    sb.from('visitas').update(vals).eq('id', r.id).select('id').then(({ data: rows, error }) => { if (error || !rows?.length) return netErr(error || new Error('sin permiso')); done(); });
   };
   form.addEventListener('submit', e => { e.preventDefault(); submit(); });
   form.addEventListener('input', e => e.target.closest('.field')?.classList.remove('err'));
@@ -605,7 +682,10 @@ function delRecord(r) {
   openModal(`<div class="m-body"><div class="confirm"><div class="warn">${ICON.warn}</div><h2>¿Eliminar este registro?</h2>
   <p class="muted" style="margin-top:.4rem">${esc(nameOf(r))} · ${fmtDate(r.fecha)}<br>Esta acción no se puede deshacer.</p></div></div>
   <div class="m-foot" style="justify-content:center"><button class="btn btn-outline" data-close>Cancelar</button><button class="btn btn-danger" id="mDel">Sí, eliminar</button></div>`);
-  $('#mDel').onclick = () => { data = data.filter(x => x.id !== r.id); save(); log('Registro eliminado', `${r.codigo} · ${nameOf(r)}`); closeModal(); renderList(); toast('Registro eliminado'); };
+  $('#mDel').onclick = async () => {
+    if (REMOTE) { const { data: rows, error } = await sb.from('visitas').delete().eq('id', r.id).select('id'); if (error || !rows?.length) return netErr(error || new Error('sin permiso')); }
+    data = data.filter(x => x.id !== r.id); save(); log('Registro eliminado', `${r.codigo} · ${nameOf(r)}`); closeModal(); renderList(); toast('Registro eliminado');
+  };
 }
 
 /* =====================================================================
@@ -727,14 +807,23 @@ $('#btnExportRep').onclick = () => {
 /* =====================================================================
    Administración: usuarios, bitácora, respaldo
    ===================================================================== */
-function renderAdmin() {
+async function renderAdmin() {
   if (role() !== 'admin') return;
+  let logs;
+  if (REMOTE) {
+    try {
+      const [p, l] = await Promise.all([sb.from('perfiles').select('*').order('rol').order('usuario'), sb.from('bitacora').select('*').order('t', { ascending: false }).limit(80)]);
+      if (p.error || l.error) throw p.error || l.error;
+      users = p.data.map(x => ({ ...x, cambiar: false })); logs = l.data.map(x => ({ t: Date.parse(x.t), u: x.usuario, a: x.accion, d: x.detalle }));
+    } catch (e) { return netErr(e); }
+    $('#dataNote').textContent = 'Los registros se guardan en la nube y están disponibles desde cualquier equipo autorizado. Descarga una copia de seguridad cuando lo necesites.';
+  } else logs = read(LOG_KEY, []).slice(-80).reverse();
+  $$('.local-only').forEach(el => el.classList.toggle('hidden', REMOTE));
   $('#userList').innerHTML = users.map(u => `<div class="urow ${u.activo ? '' : 'off'}">
     <span class="avatar">${esc(u.nombre.charAt(0).toUpperCase())}</span>
     <div class="uinfo"><b>${esc(u.nombre)}</b><small>@${esc(u.usuario)} · ${u.rol === 'admin' ? 'Administración' : 'Seguridad · turno ' + esc(u.turno.toLowerCase())}${u.cambiar ? ' · <em>clave inicial pendiente de cambio</em>' : ''}${u.activo ? '' : ' · <em>desactivado</em>'}</small></div>
-    <div class="uact">${u.rol === 'guardia' ? `<button class="btn btn-outline sm" data-u="edit" data-n="${esc(u.usuario)}">Editar</button>` : ''}${u.usuario !== S.usuario ? `<button class="btn btn-outline sm" data-u="reset" data-n="${esc(u.usuario)}">${small(ICON.key, 14)} Restablecer clave</button>` : ''}</div></div>`).join('');
-  const l = read(LOG_KEY, []).slice(-80).reverse();
-  $('#tbodyLog').innerHTML = l.map(x => `<tr><td data-label="Fecha y hora">${stamp(x.t)}</td><td data-label="Usuario">${esc(x.u)}</td><td data-label="Acción"><b>${esc(x.a)}</b></td><td data-label="Detalle">${esc(x.d)}</td></tr>`).join('') || '<tr><td colspan="4" class="nodata">Sin movimientos todavía</td></tr>';
+    <div class="uact">${u.rol === 'guardia' ? `<button class="btn btn-outline sm" data-u="edit" data-n="${esc(u.usuario)}">Editar</button>` : ''}${!REMOTE && u.usuario !== S.usuario ? `<button class="btn btn-outline sm" data-u="reset" data-n="${esc(u.usuario)}">${small(ICON.key, 14)} Restablecer clave</button>` : ''}</div></div>`).join('');
+  $('#tbodyLog').innerHTML = logs.map(x => `<tr><td data-label="Fecha y hora">${stamp(x.t)}</td><td data-label="Usuario">${esc(x.u)}</td><td data-label="Acción"><b>${esc(x.a)}</b></td><td data-label="Detalle">${esc(x.d)}</td></tr>`).join('') || '<tr><td colspan="4" class="nodata">Sin movimientos todavía</td></tr>';
 }
 $('#userList').addEventListener('click', e => {
   const b = e.target.closest('[data-u]'); if (!b) return; const u = users.find(x => x.usuario === b.dataset.n); if (!u) return;
@@ -755,7 +844,10 @@ function editUser(u) {
     <label class="check-l full"><input type="checkbox" name="activo" ${u.activo ? 'checked' : ''}><span>Cuenta activa (puede iniciar sesión)</span></label></form></div>
   <div class="m-foot"><button class="btn btn-outline" data-close>Cancelar</button><button class="btn btn-primary" id="mOk">Guardar</button></div>`);
   $('#mOk').onclick = () => { const f = $('#formU'); const n = f.elements.nombre.value.trim(); if (n.length < 3) { const fl = f.elements.nombre.closest('.field'); fl.classList.add('err'); fl.querySelector('.msg').textContent = 'Escribe el nombre'; return; }
-    u.nombre = n; u.turno = f.elements.turno.value; u.activo = f.elements.activo.checked; saveUsers(); log('Usuario editado', u.usuario); closeModal(); renderAdmin(); toast('Usuario actualizado'); };
+    const vals = { nombre: n, turno: f.elements.turno.value, activo: f.elements.activo.checked };
+    const done = () => { Object.assign(u, vals); saveUsers(); log('Usuario editado', u.usuario); closeModal(); renderAdmin(); toast('Usuario actualizado'); };
+    if (!REMOTE) return done();
+    sb.from('perfiles').update(vals).eq('id', u.id).select('id').then(({ data: rows, error }) => { if (error || !rows?.length) return netErr(error || new Error('sin permiso')); done(); }); };
 }
 $('#btnNewUser').onclick = () => {
   openModal(`${mHead('Nuevo personal', 'Agregar guardia')}<div class="m-body"><form class="form one" id="formU" novalidate autocomplete="off">
@@ -775,9 +867,17 @@ $('#btnNewUser').onclick = () => {
   };
 };
 $('#btnMyPw').onclick = () => {
-  const u = users.find(x => x.usuario === S.usuario);
+  const u = REMOTE ? null : users.find(x => x.usuario === S.usuario);
   openModal(`${mHead('Seguridad de la cuenta', 'Cambiar mi contraseña')}<div class="m-body">${pwForm('formMy', true)}</div><div class="m-foot"><button class="btn btn-outline" data-close>Cancelar</button><button class="btn btn-primary" id="mOk">Guardar</button></div>`);
-  const go = () => { const p = readPw($('#formMy'), u); if (!p) return; setPw(u, p, false); log('Cambio de contraseña', 'propia'); closeModal(); toast('Contraseña actualizada'); };
+  const go = async () => {
+    const p = readPw($('#formMy'), u); if (!p) return;
+    if (REMOTE) {
+      const { error: e1 } = await sb.auth.signInWithPassword({ email: `${S.usuario}@${CFG.dominio || 'cir.pe'}`, password: $('#formMy').elements.pc.value });
+      if (e1) { const fl = $('#formMy').elements.pc.closest('.field'); fl.classList.add('err'); fl.querySelector('.msg').textContent = 'La contraseña actual no es correcta'; return; }
+      const { error: e2 } = await sb.auth.updateUser({ password: p }); if (e2) return netErr(e2);
+    } else setPw(u, p, false);
+    log('Cambio de contraseña', 'propia'); closeModal(); toast('Contraseña actualizada');
+  };
   $('#mOk').onclick = go; $('#formMy').addEventListener('submit', e => { e.preventDefault(); go(); });
 };
 
@@ -802,14 +902,23 @@ $('#btnQuitarDemo').onclick = () => {
 };
 $('#btnBorrar').onclick = () => {
   openModal(`<div class="m-body"><div class="confirm"><div class="warn">${ICON.warn}</div><h2>¿Borrar todos los registros?</h2><p class="muted" style="margin-top:.4rem">Se eliminarán los ${data.length} registros. Descarga antes una copia de seguridad.<br>Escribe <b>BORRAR</b> para confirmar.</p><input id="mType" style="margin-top:.8rem;text-align:center" autocomplete="off"></div></div><div class="m-foot" style="justify-content:center"><button class="btn btn-outline" data-close>Cancelar</button><button class="btn btn-danger" id="mOk">Borrar todo</button></div>`);
-  $('#mOk').onclick = () => { if ($('#mType').value.trim().toUpperCase() !== 'BORRAR') { $('#mType').focus(); return toast('Escribe BORRAR para confirmar', 'bad'); } const n = data.length; data = []; save(); log('Todos los registros borrados', `${n} registros`); closeModal(); toast('Todos los registros fueron borrados'); };
+  $('#mOk').onclick = async () => { if ($('#mType').value.trim().toUpperCase() !== 'BORRAR') { $('#mType').focus(); return toast('Escribe BORRAR para confirmar', 'bad'); } const n = data.length;
+    if (REMOTE) { const { error } = await sb.from('visitas').delete().not('id', 'is', null); if (error) return netErr(error); }
+    data = []; save(); log('Todos los registros borrados', `${n} registros`); closeModal(); toast('Todos los registros fueron borrados'); };
 };
 
 /* =====================================================================
    Arranque
    ===================================================================== */
-ensureUsers();
-if (!localStorage.getItem(SEEDED) && !data.length) { data = demoData(); save(); localStorage.setItem(SEEDED, '1'); }
-S = loadSession();
-applyRole(); buildForms(); route();
+(async function start() {
+  if (CFG.url && !window.supabase) toast('No se pudo cargar la conexión con el servidor. Recarga la página.', 'bad');
+  if (REMOTE) {
+    try { const { data: { session } } = await sb.auth.getSession(); S = session ? await perfilDe(session.user.id) : null; if (!S) sessionStorage.removeItem(SESS_KEY); else sessionStorage.setItem(SESS_KEY, JSON.stringify(S)); } catch { S = null; }
+  } else {
+    ensureUsers();
+    if (!localStorage.getItem(SEEDED) && !data.length) { data = demoData(); save(); localStorage.setItem(SEEDED, '1'); }
+    S = loadSession();
+  }
+  applyRole(); buildForms(); route();
+})();
 })();
