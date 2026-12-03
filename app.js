@@ -384,16 +384,20 @@ function formHTML(tipo, v = {}, ns = '', consent = false) {
   const cons = consent ? `<div class="field full consent" data-f="consent"><label class="check-l"><input type="checkbox" name="consent" id="${id('consent')}"><span>Autorizo el tratamiento de mis datos personales para el control de ingreso y fines estadísticos, según el <a href="#" data-privacy>Aviso de privacidad</a> (Ley N.° 29733).</span></label><span class="msg"></span></div>` : '';
   if (tipo === 'individual') return `
     <h2>${small(ICON.user, 26)}Visitante individual</h2>
+    <p class="fsec">Datos del visitante</p>
     ${field(id('nombre'), 'Nombres y apellidos', `<input id="${id('nombre')}" name="nombre" placeholder="Ej. María Quispe Vásquez" maxlength="90" value="${esc(v.nombre || '')}">`, true)}
     ${field(id('edad'), 'Edad', `<input type="number" inputmode="numeric" id="${id('edad')}" name="edad" min="0" max="120" placeholder="Años" value="${esc(v.edad ?? '')}"><small class="hint">Menores de 18 años: debe registrarlos su padre, madre o tutor.</small>`)}
     ${field(id('ocupacion'), 'Ocupación', `<input id="${id('ocupacion')}" name="ocupacion" list="${id('ocup')}" placeholder="Ej. Estudiante" maxlength="50" value="${esc(v.ocupacion || '')}"><datalist id="${id('ocup')}">${OCUPACIONES.map(o => `<option value="${o}">`).join('')}</datalist>`)}
+    <p class="fsec">Datos de la visita</p>
     ${proc}${motivo}${fecha}${cons}${lugares}`;
   return `
     <h2>${small(ICON.group, 26)}Visita grupal</h2>
+    <p class="fsec">Datos del grupo</p>
     ${field(id('institucion'), 'Nombre de la institución u organización', `<input id="${id('institucion')}" name="institucion" placeholder="Ej. I.E. César Vallejo" maxlength="100" value="${esc(v.institucion || '')}">`, true)}
     ${field(id('responsable'), 'Docente o responsable del grupo', `<input id="${id('responsable')}" name="responsable" placeholder="Nombre completo" maxlength="90" value="${esc(v.responsable || '')}">`)}
     ${field(id('cantidad'), 'Cantidad de visitantes', `<input type="number" inputmode="numeric" id="${id('cantidad')}" name="cantidad" min="1" max="1000" placeholder="N.º de personas" value="${esc(v.cantidad ?? '')}">`)}
     ${field(id('nivel'), 'Nivel educativo', `<select id="${id('nivel')}" name="nivel">${opt(NIVELES, v.nivel, 'Selecciona…')}</select>`)}
+    <p class="fsec">Datos de la visita</p>
     ${proc}${motivo}${fecha}${cons}${lugares}`;
 }
 
@@ -482,7 +486,7 @@ $('#btnOtro').onclick = () => { $('#successBox').classList.add('hidden'); showFo
 let ctlTab = 'mios', ctlQ = '';
 const ingBadge = r => r.ingreso ? `<span class="badge ok">${small(ICON.check, 12)}${hhmm(r.ingreso.at)} · ${esc(r.ingreso.turno)}</span>` : '<span class="badge pend">Pendiente</span>';
 const typeBadge = r => `<span class="badge ${r.tipo}">${r.tipo === 'grupal' ? small(ICON.group) + 'Grupal' : small(ICON.user) + 'Individual'}</span>`;
-const who = r => `<td class="main who"><b>${esc(nameOf(r))}</b><small>${r.tipo === 'grupal' ? 'Resp.: ' + esc(r.responsable) + ' · ' + esc(r.nivel) : esc(r.ocupacion) + ' · ' + r.edad + ' años'}</small></td>`;
+const who = r => `<td class="main who c-who"><b>${esc(nameOf(r))}</b><small>${r.tipo === 'grupal' ? 'Resp.: ' + esc(r.responsable) + ' · ' + esc(r.nivel) : esc(r.ocupacion) + ' · ' + r.edad + ' años'}</small></td>`;
 const viewBtn = id => `<button class="ibtn" data-act="ver" data-id="${id}" aria-label="Ver registro" title="Ver">${ICON.eye}</button>`;
 
 function ctlSets() {
@@ -505,9 +509,9 @@ function renderControl() {
     ? '<tr><th>Hora</th><th>Código</th><th>Tipo</th><th>Visitante / Institución</th><th class="num">Personas</th><th class="actions-h">Ver</th></tr>'
     : '<tr><th>Código</th><th>Tipo</th><th>Visitante / Institución</th><th>Procedencia</th><th class="num">Personas</th><th class="actions-h">Acción</th></tr>';
   $('#tbodyCtl').innerHTML = rows.map(r => ctlTab === 'mios'
-    ? `<tr><td data-label="Hora"><b>${hhmm(r.ingreso.at)}</b></td><td data-label="Código"><span class="code">${esc(r.codigo)}</span></td><td data-label="Tipo">${typeBadge(r)}</td>${who(r)}<td class="num" data-label="Personas"><span class="pcount">${personas(r)}</span></td><td class="acts"><div class="actions">${viewBtn(r.id)}</div></td></tr>`
-    : `<tr><td data-label="Código"><span class="code">${esc(r.codigo)}</span></td><td data-label="Tipo">${typeBadge(r)}</td>${who(r)}<td data-label="Procedencia">${esc(r.procedencia)}</td><td class="num" data-label="Personas"><span class="pcount">${personas(r)}</span></td><td class="acts"><div class="actions"><button class="btn btn-primary sm" data-verify="${esc(r.codigo)}">Verificar</button></div></td></tr>`).join('');
-  $('#tablaCtl').classList.toggle('hidden', !rows.length);
+    ? `<tr><td class="c-hora" data-label="Hora"><b>${hhmm(r.ingreso.at)}</b></td><td class="c-code" data-label="Código"><span class="code">${esc(r.codigo)}</span></td><td class="c-tipo" data-label="Tipo">${typeBadge(r)}</td>${who(r)}<td class="num c-pers" data-label="Personas"><span class="pcount">${personas(r)}</span></td><td class="acts c-acts"><div class="actions">${viewBtn(r.id)}</div></td></tr>`
+    : `<tr><td class="c-code" data-label="Código"><span class="code">${esc(r.codigo)}</span></td><td class="c-tipo" data-label="Tipo">${typeBadge(r)}</td>${who(r)}<td class="c-proc" data-label="Procedencia">${esc(r.procedencia)}</td><td class="num c-pers" data-label="Personas"><span class="pcount">${personas(r)}</span></td><td class="acts c-acts"><div class="actions"><button class="btn btn-primary sm" data-verify="${esc(r.codigo)}">Verificar</button></div></td></tr>`).join('');
+  $('#tablaCtl').dataset.tab = ctlTab; $('#tablaCtl').classList.toggle('hidden', !rows.length);
   $('#emptyCtl').classList.toggle('hidden', !!rows.length);
   $('#emptyCtlT').textContent = ctlTab === 'mios' ? 'Aún no hay ingresos en tu turno' : (ctlQ ? 'Sin coincidencias' : 'No hay visitantes pendientes hoy');
   $('#emptyCtlP').textContent = ctlTab === 'mios' ? 'Cuando confirmes ingresos aparecerán aquí.' : 'Los registros de hoy que aún no ingresaron aparecerán aquí.';
@@ -633,14 +637,14 @@ function renderList(reset) {
   $('#emptyList').classList.toggle('hidden', total > 0); $('#tabla').classList.toggle('hidden', total === 0);
   $('#btnMas').classList.toggle('hidden', total <= shown); $('#btnMas').textContent = `Mostrar más registros (${Math.max(0, total - shown)} restantes)`;
   $('#tbody').innerHTML = vis.map((r, i) => `<tr style="animation-delay:${Math.min(i, 15) * 25}ms">
-      <td data-label="Fecha">${fmtDate(r.fecha)}</td>
-      <td data-label="Código"><span class="code">${esc(r.codigo || '—')}</span></td>
-      <td data-label="Tipo">${typeBadge(r)}</td>${who(r)}
-      <td data-label="Procedencia">${esc(r.procedencia)}</td>
-      <td data-label="Motivo">${esc(r.motivo)}</td>
-      <td class="num" data-label="Personas"><span class="pcount">${personas(r)}</span></td>
-      <td data-label="Ingreso">${ingBadge(r)}</td>
-      <td class="acts"><div class="actions">${viewBtn(r.id)}
+      <td class="c-fecha" data-label="Fecha">${fmtDate(r.fecha)}</td>
+      <td class="c-code" data-label="Código"><span class="code">${esc(r.codigo || '—')}</span></td>
+      <td class="c-tipo" data-label="Tipo">${typeBadge(r)}</td>${who(r)}
+      <td class="c-proc" data-label="Procedencia">${esc(r.procedencia)}</td>
+      <td class="c-mot" data-label="Motivo">${esc(r.motivo)}</td>
+      <td class="num c-pers" data-label="Personas"><span class="pcount">${personas(r)}</span></td>
+      <td class="c-ing" data-label="Ingreso">${ingBadge(r)}</td>
+      <td class="acts c-acts"><div class="actions">${viewBtn(r.id)}
         <button class="ibtn" data-act="edit" data-id="${r.id}" aria-label="Editar registro" title="Editar">${ICON.edit}</button>
         <button class="ibtn del" data-act="del" data-id="${r.id}" aria-label="Eliminar registro" title="Eliminar">${ICON.del}</button></div></td></tr>`).join('');
 }
@@ -910,6 +914,15 @@ $('#btnBorrar').onclick = () => {
 /* =====================================================================
    Arranque
    ===================================================================== */
+/* Aparición suave al desplazarse */
+(function reveal() {
+  const sel = '.card, .qcard, .steps li, .tl-item, .carousel figure, .kpi, .stat, .urow';
+  if (!('IntersectionObserver' in window) || matchMedia('(prefers-reduced-motion:reduce)').matches) return;
+  const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } }), { threshold: .08, rootMargin: '0px 0px -30px 0px' });
+  const scan = () => $$(sel).forEach(el => { if (!el.dataset.rv && !el.closest('dialog')) { el.dataset.rv = '1'; el.classList.add('rv'); io.observe(el); } });
+  scan(); new MutationObserver(scan).observe(document.getElementById('main'), { childList: true, subtree: true });
+})();
+
 (async function start() {
   if (CFG.url && !window.supabase) toast('No se pudo cargar la conexión con el servidor. Recarga la página.', 'bad');
   if (REMOTE) {
