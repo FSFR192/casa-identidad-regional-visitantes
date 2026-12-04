@@ -696,3 +696,17 @@ input:hover,select:hover{border-color:#d6c08a}
   .brand-text{min-width:0}
   .brand-logo{height:40px}
 }
+
+/* Logo Gobierno Regional (izquierda) junto al logo de la Casa (derecha) */
+.brand-logo.brand-logo-gore{background:#fff;padding:2px 4px;object-fit:contain}
+@media (max-width:520px){.brand-logo.brand-logo-gore{height:34px}}
+
+/* Dos logos: Gobierno Regional (izquierda) y Casa (derecha) en login y pie */
+.login-logos{display:flex;align-items:center;gap:.8rem;margin:0 0 1.2rem;flex-wrap:wrap}
+.login-logos .login-logo{margin:0;height:70px;width:auto;max-width:100%}
+.login-logos .login-logo-gore{background:#fff;padding:4px 6px;object-fit:contain}
+.foot-brand .foot-logo-gore{background:#fff;padding:3px 5px;object-fit:contain;width:auto}
+@media (max-width:520px){
+  .login-logos .login-logo{height:56px}
+  .foot-brand{flex-wrap:wrap}
+}
