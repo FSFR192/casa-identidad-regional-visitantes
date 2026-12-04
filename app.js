@@ -770,42 +770,295 @@ $('.presets').addEventListener('click', e => {
    ===================================================================== */
 const HEAD = ['Código', 'Fecha', 'Tipo de visita', 'Nombres y apellidos', 'Edad', 'Ocupación', 'Institución u organización', 'Docente o responsable', 'Nivel educativo', 'Cantidad de visitantes', 'Lugar de procedencia', 'Motivo de visita', 'Estado de ingreso', 'Fecha y hora de ingreso', 'Turno', 'Verificado por'];
 const toRow = r => [r.codigo || '', fmtDate(r.fecha), r.tipo === 'grupal' ? 'Grupal' : 'Individual', r.nombre || '', r.edad ?? '', r.ocupacion || '', r.institucion || '', r.responsable || '', r.nivel || '', personas(r), r.procedencia, r.motivo, r.ingreso ? 'Ingresó' : 'Pendiente', r.ingreso ? stamp(r.ingreso.at) : '', r.ingreso?.turno || '', r.ingreso?.por || ''];
-function download(sheets, name) {
+/* ---------- Diseño institucional del Excel (ExcelJS) ---------- */
+const XL = { wine: '5E1520', terra: 'B5472F', ochre: 'E3A72F', gold: 'F3C969', cream: 'FBF6EA', zebra: 'F8F1E7', line: 'DCC9B6', ink: '2B1A17', muted: '7A6A62', ok: '1F7A4D', warn: 'B07808', white: 'FFFFFF' };
+const xc = c => ({ argb: 'FF' + c });
+const xlFill = c => ({ type: 'pattern', pattern: 'solid', fgColor: xc(c) });
+const xlLine = (c = XL.line, style = 'thin') => ({ style, color: xc(c) });
+const xlBox = (c, style) => { const b = xlLine(c, style); return { top: b, left: b, bottom: b, right: b }; };
+const xlFont = (o = {}) => ({ name: 'Calibri', size: 10, ...o, color: xc(o.color || XL.ink) });
+const xlPct = (v, t) => (t ? v / t : 0);
+const xlBar = (v, max, len) => (v > 0 && max > 0 ? '█'.repeat(Math.max(1, Math.round(v / max * len))) : '');
+const xlCut = (t, k) => { t = String(t ?? ''); return t.length > k ? t.slice(0, k - 1) + '…' : t; };
+const xlFit = (w, min = 112) => { const t = w.reduce((a, b) => a + b, 0); return t < min ? w.map(x => x + (min - t) / w.length) : w; };
+const XL_FOOT = 'Documento generado por el Sistema de Registro de Visitantes · Casa de la Identidad Regional · Trujillo, La Libertad, Perú';
+
+// Carga un logo y lo reduce en un canvas (evita incrustar imágenes muy pesadas)
+function xlLogo(src, h) {
+  return new Promise(res => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const H = h * 2, W = Math.round(img.width * H / img.height), c = document.createElement('canvas');
+        c.width = W; c.height = H; c.getContext('2d').drawImage(img, 0, 0, W, H);
+        res({ data: c.toDataURL('image/png'), w: Math.round(W / 2), h });
+      } catch { res(null); }
+    };
+    img.onerror = () => res(null); img.src = src;
+  });
+}
+
+// Hoja con la cabecera institucional (logos, títulos, franja, datos del reporte)
+function xlSheet(wb, ctx, name, w, title, freeze) {
+  const n = w.length;
+  const ws = wb.addWorksheet(name.slice(0, 31), {
+    views: [freeze ? { state: 'frozen', ySplit: freeze, showGridLines: false } : { showGridLines: false }],
+    properties: { tabColor: xc(XL.wine) },
+    pageSetup: { paperSize: 9, orientation: n > 6 ? 'landscape' : 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0, horizontalCentered: true, margins: { left: .4, right: .4, top: .5, bottom: .6, header: .25, footer: .3 } },
+    headerFooter: { oddFooter: '&L&8Casa de la Identidad Regional · Gobierno Regional La Libertad&R&8Página &P de &N' }
+  });
+  if (freeze) ws.pageSetup.printTitlesRow = `${freeze}:${freeze}`;
+  w.forEach((x, i) => { ws.getColumn(i + 1).width = x; });
+  const last = ws.getColumn(n).letter;
+  const put = (r, value, font, height, fill, align = 'center') => {
+    if (n > 1) ws.mergeCells(`A${r}:${last}${r}`);
+    const c = ws.getCell(`A${r}`);
+    c.value = value; c.font = font; c.alignment = { horizontal: align, vertical: 'middle', wrapText: true, indent: align === 'left' ? 1 : 0 };
+    if (fill) for (let i = 1; i <= n; i++) ws.getRow(r).getCell(i).fill = fill;
+    if (height) ws.getRow(r).height = height;
+    return c;
+  };
+  put(1, 'GOBIERNO REGIONAL LA LIBERTAD', xlFont({ bold: true, color: XL.muted }), 20);
+  put(2, 'CASA DE LA IDENTIDAD REGIONAL', { name: 'Cambria', size: 18, bold: true, color: xc(XL.wine) }, 28);
+  put(3, 'Monumento Histórico · Patrimonio Cultural de la Nación', xlFont({ size: 9, italic: true, color: XL.muted }), 16);
+  put(4, '', xlFont({ size: 2 }), 5, xlFill(XL.ochre));
+  put(5, title.toUpperCase(), xlFont({ size: 13, bold: true, color: XL.white }), 26, xlFill(XL.wine));
+  const lb = t => ({ font: xlFont({ size: 9, bold: true, color: XL.wine }), text: t });
+  const tx = t => ({ font: xlFont({ size: 9 }), text: t });
+  put(6, { richText: [lb('Periodo: '), tx(ctx.meta.periodo + '      '), lb('Generado: '), tx(ctx.gen + '      '), lb('Responsable: '), tx((S && S.nombre) || '—')] }, xlFont({ size: 9 }), 20, xlFill(XL.cream));
+  for (let i = 1; i <= n; i++) ws.getRow(6).getCell(i).border = { bottom: xlLine() };
+  ws.getRow(7).height = 8;
+
+  // Logos anclados en píxeles exactos: Gobierno Regional a la izquierda, Casa a la derecha
+  const px = w.map(x => Math.round(x * 7)), sum = px.reduce((a, b) => a + b, 0), EMU = 9525;
+  const at = (x, y) => { let acc = 0, i = 0; while (i < n - 1 && acc + px[i] <= x) acc += px[i++]; return { nativeCol: i, nativeColOff: Math.max(0, Math.round((x - acc) * EMU)), nativeRow: 0, nativeRowOff: Math.round(y * EMU) }; };
+  const top = h => Math.max(4, Math.round((88 - h) / 2));
+  if (ctx.goreId !== null) ws.addImage(ctx.goreId, { tl: at(12, top(ctx.gore.h)), ext: { width: ctx.gore.w, height: ctx.gore.h }, editAs: 'absolute' });
+  if (ctx.casaId !== null) ws.addImage(ctx.casaId, { tl: at(Math.max(0, sum - ctx.casa.w - 12), top(ctx.casa.h)), ext: { width: ctx.casa.w, height: ctx.casa.h }, editAs: 'absolute' });
+  return { ws, put, n };
+}
+
+function xlFoot(ws, put, r, n) {
+  put(r, XL_FOOT, xlFont({ size: 8, italic: true, color: XL.muted }), 16);
+  for (let i = 1; i <= n; i++) ws.getRow(r).getCell(i).border = { top: xlLine(XL.ochre) };
+}
+
+// Tabla con estilo: encabezado terracota, filas cebra, barras, totales. Devuelve la última fila usada.
+function xlTable(ws, r0, c0, head, rows, o = {}) {
+  const span = o.span || head.map(() => 1), col = [];
+  let cc = c0; span.forEach(k => { col.push(cc); cc += k; });
+  const each = (r, i, f) => { for (let k = col[i]; k < col[i] + span[i]; k++) f(ws.getRow(r).getCell(k)); };
+  const master = (r, i) => { if (span[i] > 1) ws.mergeCells(r, col[i], r, col[i] + span[i] - 1); return ws.getRow(r).getCell(col[i]); };
+  const fmt = o.fmt || {}, est = head.indexOf('Estado de ingreso');
+
+  ws.getRow(r0).height = 30;
+  head.forEach((h, i) => {
+    const c = master(r0, i); c.value = h;
+    each(r0, i, x => {
+      x.font = xlFont({ bold: true, color: XL.white }); x.fill = xlFill(XL.terra);
+      x.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+      x.border = { top: xlLine(XL.wine, 'medium'), bottom: xlLine(XL.wine, 'medium'), left: xlLine(XL.white), right: xlLine(XL.white) };
+    });
+  });
+
+  if (!rows.length) {
+    const r = r0 + 1; ws.mergeCells(r, c0, r, cc - 1);
+    const c = ws.getRow(r).getCell(c0); c.value = 'Sin datos en el periodo seleccionado';
+    c.font = xlFont({ italic: true, color: XL.muted }); c.alignment = { horizontal: 'center', vertical: 'middle' };
+    for (let k = c0; k < cc; k++) ws.getRow(r).getCell(k).border = xlBox(XL.line);
+    ws.getRow(r).height = 20; return r;
+  }
+
+  rows.forEach((r, k) => {
+    const rr = r0 + 1 + k; let wraps = false;
+    r.forEach((v, i) => {
+      const c = master(rr, i), num = typeof v === 'number', bar = i === o.barCol;
+      const long = !num && !bar && String(v ?? '').length > span[i] * (ws.getColumn(col[i]).width || 10) - 2;
+      if (long) wraps = true;
+      c.value = v === '' || v === undefined ? null : v;
+      if (fmt[i]) c.numFmt = fmt[i]; else if (num && Number.isInteger(v) && Math.abs(v) >= 1000) c.numFmt = '#,##0';
+      each(rr, i, x => {
+        x.font = bar ? { name: 'Consolas', size: 9, color: xc(k === 0 ? XL.wine : XL.terra) }
+          : i === est && v ? xlFont({ bold: true, color: v === 'Ingresó' ? XL.ok : XL.warn })
+          : xlFont({ bold: i === 0 && !!o.boldFirst });
+        x.alignment = { vertical: 'middle', horizontal: num ? 'center' : 'left', indent: num || bar ? 0 : 1, wrapText: long };
+        x.border = xlBox(XL.line);
+        if (k % 2) x.fill = xlFill(XL.zebra);
+      });
+    });
+    if (!wraps) ws.getRow(rr).height = o.rowH || 18;
+  });
+
+  let end = r0 + rows.length;
+  if (o.totals) {
+    end++; ws.getRow(end).height = 22;
+    head.forEach((h, i) => {
+      const c = master(end, i);
+      if (i === 0) c.value = 'TOTAL';
+      else if (o.totals.includes(i)) {
+        const L = ws.getColumn(col[i]).letter;
+        c.value = { formula: `SUM(${L}${r0 + 1}:${L}${end - 1})`, result: rows.reduce((a, r) => a + (Number(r[i]) || 0), 0) };
+        c.numFmt = fmt[i] || '#,##0';
+      }
+      each(end, i, x => {
+        x.font = xlFont({ bold: true, color: XL.white }); x.fill = xlFill(XL.wine); x.border = xlBox(XL.wine);
+        x.alignment = { vertical: 'middle', horizontal: i === 0 ? 'left' : 'center', indent: i === 0 ? 1 : 0 };
+      });
+    });
+  }
+  if (o.filter) ws.autoFilter = { from: { row: r0, column: c0 }, to: { row: r0 + rows.length, column: cc - 1 } };
+  return end;
+}
+
+// Hoja de tabla (registros y distribuciones)
+function xlPlain(wb, ctx, sh) {
+  const HR = 8, bar = sh.bar !== undefined;
+  const head = bar ? [...sh.head, 'Distribución'] : sh.head;
+  const max = bar ? Math.max(0, ...sh.rows.map(r => Number(r[sh.bar]) || 0)) : 0;
+  const rows = bar ? sh.rows.map(r => [...r, xlBar(Number(r[sh.bar]) || 0, max, 26)]) : sh.rows;
+  const w = xlFit(head.map((h, i) => (bar && i === head.length - 1 ? 30
+    : Math.min(46, Math.max(String(h).length + 4, ...sh.rows.map(r => String(r[i] ?? '').length + 3), 10)))));
+  const { ws, put, n } = xlSheet(wb, ctx, sh.name, w, ctx.meta.title + (ctx.multi ? ' — ' + sh.name : ''), HR);
+  const end = xlTable(ws, HR, 1, head, rows, { fmt: sh.fmt, totals: sh.totals, barCol: bar ? head.length - 1 : -1, filter: true });
+  xlFoot(ws, put, end + 2, n);
+}
+
+// Hoja "Resumen ejecutivo": hallazgo, indicadores, mini tablas con barras e índice
+function xlDash(wb, ctx, sh, sheets) {
+  const s = sh.dash, P = v => Math.round(v * 100) + '%';
+  const w = [9.4, 9.4, 9.4, 9.4, 9.4, 9.4, 3, 9.4, 9.4, 9.4, 9.4, 9.4, 9.4]; // A-F | G separador | H-M
+  const { ws, put, n } = xlSheet(wb, ctx, sh.name, w, ctx.meta.title + ' — Resumen ejecutivo');
+
+  // Hallazgo principal
+  const g = xlPct(s.pGru, s.total), top = s.proc[0], mot = s.motivo[0];
+  const lead = `${s.total} ${s.total === 1 ? 'visitante' : 'visitantes'} en el periodo: el ${P(g >= .5 ? g : 1 - g)} ${g >= .5 ? 'llegó en visitas grupales' : 'vino de forma individual'}`
+    + (top ? ` y ${top.label} es la principal procedencia (${P(xlPct(top.value, s.total))}).` : '.')
+    + (mot ? ` El motivo más frecuente fue «${mot.label}».` : '');
+  put(9, lead, { name: 'Cambria', size: 13, bold: true, color: xc(XL.wine) }, 40, null, 'left');
+  ws.getRow(10).height = 8;
+
+  // Indicadores principales
+  const tiles = [
+    ['Visitantes en el periodo', s.total, `${s.rows.length} ${s.rows.length === 1 ? 'visita registrada' : 'visitas registradas'}`, 1],
+    ['Visitantes individuales', s.pInd, `${P(xlPct(s.pInd, s.total))} del total`, 4],
+    ['Personas en visitas grupales', s.pGru, `${s.gru.length} ${s.gru.length === 1 ? 'grupo' : 'grupos'} · ${P(g)} del total`, 8],
+    ['Ingresos confirmados', s.ingresaron, `de ${s.rows.length} visitas (${P(xlPct(s.ingresaron, s.rows.length))})`, 11]
+  ];
+  [20, 24, 24, 18].forEach((h, i) => { ws.getRow(11 + i).height = h; });
+  tiles.forEach(([label, val, note, a], k) => {
+    const b = a + 2, main = k === 0, bg = main ? XL.wine : XL.cream;
+    ws.mergeCells(11, a, 11, b); ws.mergeCells(12, a, 13, b); ws.mergeCells(14, a, 14, b);
+    const set = (r, v, font) => { const c = ws.getRow(r).getCell(a); c.value = v; c.font = font; c.alignment = { horizontal: 'left', vertical: 'middle', indent: 1 }; return c; };
+    set(11, label, xlFont({ size: 9, bold: true, color: main ? XL.gold : XL.muted }));
+    set(12, val, { name: 'Cambria', size: 26, bold: true, color: xc(main ? XL.white : XL.wine) }).numFmt = '#,##0';
+    set(14, note, xlFont({ size: 9, italic: true, color: main ? 'F1E3DA' : XL.muted }));
+    for (let r = 11; r <= 14; r++) for (let c = a; c <= b; c++) {
+      const cell = ws.getRow(r).getCell(c), bd = {};
+      cell.fill = xlFill(bg);
+      if (r === 11) bd.top = xlLine(XL.ochre, 'thick');
+      if (r === 14) bd.bottom = xlLine(main ? XL.wine : XL.line);
+      if (c === a) bd.left = xlLine(XL.white, 'thick');
+      if (c === b) bd.right = xlLine(XL.white, 'thick');
+      cell.border = bd;
+    }
+  });
+
+  // Bloques de distribución lado a lado
+  const block = (r, c0, title, head, items, total, limit) => {
+    const list = items.slice(0, limit), more = items.length > limit;
+    ws.mergeCells(r, c0, r, c0 + 5);
+    const t = ws.getRow(r).getCell(c0);
+    t.value = title + (more ? ` (principales ${limit} de ${items.length})` : '');
+    t.font = xlFont({ size: 11, bold: true, color: XL.wine }); t.alignment = { vertical: 'bottom' };
+    for (let c = c0; c < c0 + 6; c++) ws.getRow(r).getCell(c).border = { bottom: xlLine(XL.ochre, 'medium') };
+    ws.getRow(r).height = 24;
+    const max = Math.max(0, ...list.map(i => i.value));
+    return xlTable(ws, r + 2, c0, [head[0], head[1], '%', 'Distribución'],
+      list.map(i => [xlCut(i.label, 24), i.value, xlPct(i.value, total), xlBar(i.value, max, 15)]),
+      { span: [2, 1, 1, 2], fmt: { 2: '0%' }, barCol: 3, rowH: 17 });
+  };
+  let r = 16;
+  r = Math.max(
+    block(r, 1, 'Procedencia de los visitantes', ['Lugar de procedencia', 'Visitantes'], s.proc, s.total, 8),
+    block(r, 8, 'Motivo de la visita', ['Motivo', 'Visitantes'], s.motivo, s.total, 8)) + 2;
+  r = Math.max(
+    block(r, 1, 'Edades (visitantes individuales)', ['Rango de edad', 'Visitantes'], s.edad, s.pInd, 8),
+    block(r, 8, 'Instituciones con más visitantes', ['Institución', 'Personas'], s.inst, s.pGru, 6)) + 2;
+
+  // Índice del reporte con enlaces a cada hoja
+  ws.mergeCells(r, 1, r, n);
+  const ti = ws.getRow(r).getCell(1); ti.value = 'Contenido del reporte'; ti.font = xlFont({ size: 11, bold: true, color: XL.wine }); ti.alignment = { vertical: 'bottom' };
+  for (let c = 1; c <= n; c++) ws.getRow(r).getCell(c).border = { bottom: xlLine(XL.ochre, 'medium') };
+  ws.getRow(r).height = 24; r += 2;
+  sheets.filter(x => x !== sh).forEach((x, k) => {
+    ws.mergeCells(r, 1, r, 3); ws.mergeCells(r, 4, r, n);
+    const a = ws.getRow(r).getCell(1), d = ws.getRow(r).getCell(4);
+    a.value = { formula: `HYPERLINK("#'${x.name}'!A1","${x.name}")`, result: x.name };
+    a.font = xlFont({ bold: true, underline: true, color: XL.terra }); a.alignment = { vertical: 'middle', indent: 1 };
+    d.value = x.desc || ''; d.font = xlFont({ color: XL.muted }); d.alignment = { vertical: 'middle', indent: 1 };
+    for (let c = 1; c <= n; c++) { const cell = ws.getRow(r).getCell(c); cell.border = { bottom: xlLine() }; if (k % 2) cell.fill = xlFill(XL.zebra); }
+    ws.getRow(r).height = 18; r++;
+  });
+  xlFoot(ws, put, r + 1, n);
+}
+
+async function downloadPro(sheets, name, meta) {
+  const wb = new ExcelJS.Workbook();
+  wb.creator = 'Casa de la Identidad Regional'; wb.company = 'Gobierno Regional La Libertad'; wb.title = meta.title; wb.created = new Date();
+  const [gore, casa] = await Promise.all([xlLogo('assets/logo-gore.png', 56), xlLogo('assets/logo.png', 64)]);
+  const now = new Date();
+  const ctx = {
+    meta, gore, casa, multi: sheets.length > 1, gen: `${fmtDate(iso(now))} ${hhmm(now.getTime())}`,
+    goreId: gore ? wb.addImage({ base64: gore.data, extension: 'png' }) : null,
+    casaId: casa ? wb.addImage({ base64: casa.data, extension: 'png' }) : null
+  };
+  sheets.forEach(sh => (sh.dash ? xlDash(wb, ctx, sh, sheets) : xlPlain(wb, ctx, sh)));
+  const buf = await wb.xlsx.writeBuffer();
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+  a.download = name + '.xlsx'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+async function download(sheets, name, meta = { title: 'Reporte de visitantes', periodo: 'Todos los registros' }) {
+  if (window.ExcelJS) {
+    try { await downloadPro(sheets, name, meta); toast('Reporte de Excel generado'); return; }
+    catch (e) { console.error('Excel con diseño falló, se usa formato simple', e); }
+  }
+  const plain = sheets.map(sh => ({ ...sh, rows: sh.rows.map(r => r.map((v, i) => sh.fmt && sh.fmt[i] === '0.0%' && typeof v === 'number' ? Math.round(v * 1000) / 10 + '%' : v)) }));
   if (window.XLSX) {
     const wb = XLSX.utils.book_new();
-    sheets.forEach(sh => {
+    plain.forEach(sh => {
       const ws = XLSX.utils.aoa_to_sheet([sh.head, ...sh.rows]);
       ws['!cols'] = sh.head.map((h, i) => ({ wch: Math.min(48, Math.max(String(h).length, ...sh.rows.map(r => String(r[i] ?? '').length)) + 3) }));
       XLSX.utils.book_append_sheet(wb, ws, sh.name.slice(0, 31));
     });
     XLSX.writeFile(wb, name + '.xlsx');
   } else {
-    const html = `<html xmlns:x="urn:schemas-microsoft-com:office:excel"><head><meta charset="utf-8"></head><body>${sheets.map(sh => `<h3>${esc(sh.name)}</h3><table border="1"><tr>${sh.head.map(h => `<th>${esc(h)}</th>`).join('')}</tr>${sh.rows.map(r => `<tr>${r.map(c => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</table><br>`).join('')}</body></html>`;
+    const html = `<html xmlns:x="urn:schemas-microsoft-com:office:excel"><head><meta charset="utf-8"></head><body>${plain.map(sh => `<h3>${esc(sh.name)}</h3><table border="1"><tr>${sh.head.map(h => `<th>${esc(h)}</th>`).join('')}</tr>${sh.rows.map(r => `<tr>${r.map(c => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</table><br>`).join('')}</body></html>`;
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿', html], { type: 'application/vnd.ms-excel' })); a.download = name + '.xls'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   }
   toast('Archivo de Excel generado');
 }
 $('#btnExportLista').onclick = () => {
   if (role() !== 'admin') return; const rows = filtered(); if (!rows.length) return toast('No hay registros para exportar', 'bad');
-  log('Exportación a Excel', `Lista · ${rows.length} registros`); download([{ name: 'Registros', head: HEAD, rows: rows.map(toRow) }], `visitantes_${today()}`);
+  log('Exportación a Excel', `Lista · ${rows.length} registros`); download([{ name: 'Registros', head: HEAD, rows: rows.map(toRow), totals: [9] }], `visitantes_${today()}`, { title: 'Listado de visitantes', periodo: `Según filtros aplicados · ${rows.length} registros` });
 };
 $('#btnExportRep').onclick = () => {
   if (role() !== 'admin') return; const s = computeStats(repRows()); if (!s.rows.length) return toast('No hay datos para exportar', 'bad');
-  const pct = v => s.total ? Math.round(v / s.total * 1000) / 10 + '%' : '0%';
+  const pct = v => s.total ? v / s.total : 0, P = { 2: '0.0%' };
   const lbl = `${R.desde ? fmtDate(R.desde) : 'Inicio'} – ${R.hasta ? fmtDate(R.hasta) : 'Hoy'}`;
   log('Exportación a Excel', `Reportes · ${s.rows.length} registros`);
   download([
-    { name: 'Resumen', head: ['Indicador', 'Valor'], rows: [['Periodo', lbl], ['Total de visitantes', s.total], ['Visitas registradas', s.rows.length], ['Visitantes individuales', s.pInd], ['Personas en visitas grupales', s.pGru], ['Visitas grupales', s.gru.length], ['Ingresos confirmados por seguridad', s.ingresaron]] },
-    { name: 'Registros', head: HEAD, rows: [...s.rows].sort((a, b) => b.fecha.localeCompare(a.fecha)).map(toRow) },
-    { name: 'Procedencia', head: ['Lugar de procedencia', 'Visitantes', '%'], rows: s.proc.map(p => [p.label, p.value, pct(p.value)]) },
-    { name: 'Motivos', head: ['Motivo de visita', 'Visitantes', '%'], rows: s.motivo.map(p => [p.label, p.value, pct(p.value)]) },
-    { name: 'Edades', head: ['Rango de edad', 'Visitantes individuales'], rows: s.edad.map(e => [e.label, e.value]) },
-    { name: 'Instituciones', head: ['Institución u organización', 'Visitas', 'Personas'], rows: s.inst.map(i => [i.label, i.visitas, i.value]) },
-    { name: 'Por día', head: ['Día', 'Visitantes'], rows: timeBuckets(s.rows, 'dia').map(b => [fmtDate(b.key), b.value]) },
-    { name: 'Por semana', head: ['Semana (inicia lunes)', 'Visitantes'], rows: timeBuckets(s.rows, 'semana').map(b => [fmtDate(b.key), b.value]) },
-    { name: 'Por mes', head: ['Mes', 'Visitantes'], rows: timeBuckets(s.rows, 'mes').map(b => [b.key, b.value]) },
-    { name: 'Por año', head: ['Año', 'Visitantes'], rows: timeBuckets(s.rows, 'anio').map(b => [b.key, b.value]) }
-  ], `reporte_visitantes_${today()}`);
+    { name: 'Resumen', dash: s, head: ['Indicador', 'Valor'], rows: [['Periodo', lbl], ['Total de visitantes', s.total], ['Visitas registradas', s.rows.length], ['Visitantes individuales', s.pInd], ['Personas en visitas grupales', s.pGru], ['Visitas grupales', s.gru.length], ['Ingresos confirmados por seguridad', s.ingresaron]] },
+    { name: 'Registros', desc: 'Detalle completo de cada visita registrada en el periodo', head: HEAD, totals: [9], rows: [...s.rows].sort((a, b) => b.fecha.localeCompare(a.fecha)).map(toRow) },
+    { name: 'Procedencia', desc: 'Visitantes por lugar de procedencia', bar: 1, head: ['Lugar de procedencia', 'Visitantes', '%'], fmt: P, totals: [1, 2], rows: s.proc.map(p => [p.label, p.value, pct(p.value)]) },
+    { name: 'Motivos', desc: 'Visitantes según el motivo de la visita', bar: 1, head: ['Motivo de visita', 'Visitantes', '%'], fmt: P, totals: [1, 2], rows: s.motivo.map(p => [p.label, p.value, pct(p.value)]) },
+    { name: 'Edades', desc: 'Visitantes individuales por rango de edad', bar: 1, head: ['Rango de edad', 'Visitantes individuales'], totals: [1], rows: s.edad.map(e => [e.label, e.value]) },
+    { name: 'Instituciones', desc: 'Instituciones y organizaciones con visitas grupales', bar: 2, head: ['Institución u organización', 'Visitas', 'Personas'], totals: [1, 2], rows: s.inst.map(i => [i.label, i.visitas, i.value]) },
+    { name: 'Por día', desc: 'Evolución diaria de visitantes', bar: 1, head: ['Día', 'Visitantes'], totals: [1], rows: timeBuckets(s.rows, 'dia').map(b => [fmtDate(b.key), b.value]) },
+    { name: 'Por semana', desc: 'Visitantes por semana (de lunes a domingo)', bar: 1, head: ['Semana (inicia lunes)', 'Visitantes'], totals: [1], rows: timeBuckets(s.rows, 'semana').map(b => [fmtDate(b.key), b.value]) },
+    { name: 'Por mes', desc: 'Visitantes por mes', bar: 1, head: ['Mes', 'Visitantes'], totals: [1], rows: timeBuckets(s.rows, 'mes').map(b => [b.key, b.value]) },
+    { name: 'Por año', desc: 'Visitantes por año', bar: 1, head: ['Año', 'Visitantes'], totals: [1], rows: timeBuckets(s.rows, 'anio').map(b => [b.key, b.value]) }
+  ], `reporte_visitantes_${today()}`, { title: 'Reporte estadístico de visitantes', periodo: lbl });
 };
 
 /* =====================================================================
